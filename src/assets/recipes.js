@@ -130,11 +130,17 @@ function initEventListeners() {
     }
 
     // "Saved" in the header: show the Saved tab of My kitchen
-    document.getElementById('nav-saved')?.addEventListener('click', () => {
+    const showSaved = () => {
         document.getElementById('personal-recipes')?.click();
         setTimeout(() => document.getElementById('saved-recipes')?.click(), 0);
         document.getElementById('recipes')?.scrollIntoView({ behavior: 'smooth' });
-    });
+    };
+    document.getElementById('nav-saved')?.addEventListener('click', showSaved);
+    // Other pages send "Saved" here as /?show=saved
+    if (new URLSearchParams(location.search).get('show') === 'saved') {
+        history.replaceState(history.state, '', '/');
+        setTimeout(showSaved, 0);
+    }
 
     // The "Decide for me" answer card
     document.getElementById('pick')?.addEventListener('click', (e) => {

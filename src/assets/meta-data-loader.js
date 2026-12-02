@@ -59,7 +59,7 @@ function createMetaElement(tag, container, className) {
     element.textContent = tag.name;
     element.dataset.id = tag.id;
 
-    container.appendChild(element);
+    container?.appendChild(element);   // pages without the filter menu (e.g. /plan) have no chip row
     return element;
 }
 

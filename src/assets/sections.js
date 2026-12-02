@@ -12,6 +12,27 @@ export function init() {
     if (!form || form.dataset.sectionsBound) return;
     form.dataset.sectionsBound = '1';
 
+    // × on a line removes it (the last line of a section is just emptied); × on a section removes it all
+    form.addEventListener('click', (e) => {
+        const button = e.target.closest('.row-remove');
+        if (!button) return;
+        const type = button.closest('#instructions') ? 'steps' : 'ingredients';
+        if (button.classList.contains('section-remove')) {
+            button.closest('.section-group')?.remove();
+            SECTION_TYPES[type].renumber?.();
+            form.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
+        const input = button.parentElement.querySelector('input');
+        if (button.closest(`.${SECTION_TYPES[type].rowsClass}`)?.children.length === 1) {
+            input.value = '';
+            input.focus();
+        } else {
+            removeRow(type, input);
+        }
+        form.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
     form.addEventListener('keydown', (e) => {
         const target = e.target;
         const container = target.closest('#ingredients, #instructions');
@@ -72,7 +93,8 @@ const SECTION_TYPES = {
         renumber:    () => updateStepNumbers(),
         rowHtml:     (name, count) => `
             <span class="instruction-number">${String(count).padStart(2, '0')}</span>
-            <input class="instruction-text" type="text" name="${name}" placeholder="Step ${count}">`
+            <input class="instruction-text" type="text" name="${name}" placeholder="Step ${count}" aria-label="Step">
+            <button type="button" class="row-remove" aria-label="Remove this step">&times;</button>`
     },
     ingredients: {
         containerId: 'ingredients',
@@ -84,8 +106,9 @@ const SECTION_TYPES = {
         next:        () => ingredientSectionCount++,
         reset:       () => { ingredientSectionCount = 0; },
         rowHtml:     name => `
-            <span>•</span>
-            <input class="ingredient-text" type="text" name="${name}" autocomplete="off">`
+            <span aria-hidden="true">•</span>
+            <input class="ingredient-text" type="text" name="${name}" autocomplete="off" aria-label="Ingredient">
+            <button type="button" class="row-remove" aria-label="Remove this line">&times;</button>`
     }
 };
 
@@ -142,10 +165,10 @@ export function addSection(type, title = '', { addFirstRow = true } = {}) {
     section.dataset.section = i;
     section.dataset.type = type;
     section.innerHTML = `
-        <div class="flex">
-            <span>•</span>
+        <div class="flex section-title">
             <input class="section-title-input" type="text" name="${cfg.field}[${i}][title]"
-                   placeholder="Section title (optional)">
+                   placeholder="Section name, like “For the sauce” (optional)" aria-label="Section name">
+            <button type="button" class="row-remove section-remove" aria-label="Remove this section">&times;</button>
         </div>
         <div class="${cfg.rowsClass}"></div>
     `;

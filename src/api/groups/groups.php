@@ -8,14 +8,40 @@ $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'GET') {
     try {
         $db = db();
-        $stmt = $db->prepare("SELECT g.id, g.group_name, (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS member_count FROM groups g INNER JOIN group_members gm ON g.id = gm.group_id WHERE gm.member_id = :member_id ORDER BY g.group_name");
+        if (empty($_SESSION['user_id'])) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'error' => 'Log in to see your groups']);
+            exit;
+        }
+        // Each group with its members (owner first, then by name) for the Groups window
+        $stmt = $db->prepare("
+            SELECT g.id, g.group_name,
+                   COALESCE(json_agg(json_build_object(
+                       'username', u.username,
+                       'image_base', u.image_base,
+                       'is_owner', u.id = g.owner_id,
+                       'is_you', u.id = :member_id
+                   ) ORDER BY (u.id = g.owner_id) DESC, u.username) FILTER (WHERE u.id IS NOT NULL), '[]') AS members
+            FROM groups g
+            JOIN group_members mine ON mine.group_id = g.id AND mine.member_id = :member_id
+            LEFT JOIN group_members gm ON gm.group_id = g.id
+            LEFT JOIN users u ON u.id = gm.member_id
+            GROUP BY g.id, g.group_name
+            ORDER BY g.group_name
+        ");
         $stmt->execute([':member_id' => $_SESSION['user_id']]);
         $groups = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($groups as &$group) {
+            $group['members'] = json_decode($group['members'], true);
+            $group['member_count'] = count($group['members']);
+        }
+        unset($group);
 
         echo json_encode(['success' => true, 'groups' => $groups, 'count' => count($groups)]);
     } catch (Exception $e) {
         http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Failed to fetch groups. Error: ']);
+        error_log('groups GET: ' . $e->getMessage());
+        echo json_encode(['success' => false, 'error' => 'Could not load your groups']);
     }
     exit;
 }

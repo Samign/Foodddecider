@@ -63,6 +63,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   loadModuleIfPresent('#shopping-list-modal', () => import('./list.js'));
 
+  // 6. Weekly plan page (/plan)
+  loadModuleIfPresent('#plan', () => import('./plan.js'));
+
+  // Profile menu links for things phones hide in the top bar (Groups, Saved)
+  document.querySelectorAll('#profile-modal [data-proxy]').forEach(link => link.addEventListener('click', e => {
+      e.preventDefault();
+      document.getElementById('profile-modal')?.classList.add('hidden');
+      document.querySelector(link.dataset.proxy)?.click();
+  }));
+
+  // "Saved" on pages without the recipe library: go to the home page's Saved tab
+  if (!document.getElementById('recipe-list')) {
+      document.getElementById('nav-saved')?.addEventListener('click', () => { location.href = '/?show=saved'; });
+  }
+
   const profileModal = document.getElementById('profile-modal');
   const avatar = document.querySelector('.current-user');
   if (profileModal && avatar) {

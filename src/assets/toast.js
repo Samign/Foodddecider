@@ -4,6 +4,7 @@
 //   toast.success('List deleted');
 //   toast.error('Could not save your change');
 //   toast.info('Copied', { duration: 2000 });
+//   toast.success('Added', { action: { label: 'See week', href: '/plan' } });   // with a link
 //
 // Click a toast to dismiss it. The styles are in notify.css.
 
@@ -22,10 +23,18 @@ function getContainer() {
     return container;
 }
 
-function show(type, message, { duration = DURATIONS[type] } = {}) {
+function show(type, message, { duration = DURATIONS[type], action } = {}) {
     const element = document.createElement('div');
     element.className = `toast toast-${type}`;
     element.textContent = message;   // plain text, so names typed by users can't inject markup
+    if (action?.href) {
+        const link = document.createElement('a');
+        link.className = 'toast-action';
+        link.href = action.href;
+        link.textContent = action.label;
+        element.append(' ', link);
+        duration += 2000;            // a bit longer, so there's time to click it
+    }
     getContainer().append(element);
 
     // Add the class on the next frame so the fade-in runs

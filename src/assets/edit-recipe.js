@@ -73,7 +73,10 @@ export async function grabAndDisplayEdit(recipeId, mode = 'edit') {
  
     // Close the recipe view properly (so Back and the cards keep working), then show the form
     if (history.state?.type === 'recipe') history.back();
-    document.getElementById('add-menu').classList.remove("hidden");
+    const menu = document.getElementById('add-menu');
+    menu.classList.remove("hidden");
+    menu.scrollTop = 0;
+    addForm.dispatchEvent(new Event('form:filled'));   // updates the "3 ingredients · 2 steps" line
 }
 
 export async function submitEdit(e) {

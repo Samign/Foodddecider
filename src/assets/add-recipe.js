@@ -34,7 +34,28 @@ export async function init(targetElement) {
         const url_button = document.querySelector('#add-from-url');
         url_button.menu = "add-from-url-modal";
         url_button.addEventListener('click', toggleHidden);
+
+        // Picking a way to start closes the chooser and puts the cursor where you'd type first
+        const choice = document.getElementById('add-choice');
+        manual_button.addEventListener('click', () => {
+            choice.classList.add('hidden');
+            const menu = document.getElementById('add-menu');
+            menu.scrollTop = 0;
+            setTimeout(() => targetElement.querySelector('#name')?.focus(), 50);
+        });
+        url_button.addEventListener('click', () => {
+            choice.classList.add('hidden');
+            setTimeout(() => document.getElementById('url')?.focus(), 50);
+        });
+        // A click anywhere else closes the chooser
+        document.addEventListener('click', (e) => {
+            if (!choice.classList.contains('hidden') && !choice.contains(e.target) && !add_button.contains(e.target)) {
+                choice.classList.add('hidden');
+            }
+        });
     }
+
+    initFormStatus(targetElement);
 
     const recipePublicButtonContainer = targetElement.querySelector("#public-checkbox-container");
     if (recipePublicButtonContainer) {
@@ -300,6 +321,33 @@ export async function init(targetElement) {
     }
 };
 
+// ── Save bar: what's filled in so far ────────────────────────────────────────
+
+function initFormStatus(form) {
+    const status = form.querySelector('#form-status');
+    if (!status) return;
+    const filled = selector => [...form.querySelectorAll(selector)].filter(i => i.value.trim()).length;
+    const update = () => {
+        const ingredients = filled('.ingredient-text');
+        const steps = filled('.instruction-text');
+        const missing = [
+            !form.querySelector('#name').value.trim() && 'a title',
+            !ingredients && 'ingredients',
+            !steps && 'steps',
+        ].filter(Boolean);
+        status.textContent = missing.length
+            ? `Still needs ${missing.join(missing.length === 3 ? ', ' : ' and ').replace(/, (?=[^,]*$)/, ' and ')}`
+            : `${ingredients} ingredient${ingredients === 1 ? '' : 's'} · ${steps} step${steps === 1 ? '' : 's'}`;
+        status.classList.toggle('is-ready', !missing.length);
+    };
+    form.addEventListener('input', update);
+    form.addEventListener('reset', () => setTimeout(update, 0));
+    form.addEventListener('form:filled', update);      // edit/fork fill the form in code
+    new MutationObserver(update).observe(form.querySelector('#ingredients'), { childList: true, subtree: true });
+    new MutationObserver(update).observe(form.querySelector('#instructions'), { childList: true, subtree: true });
+    update();
+}
+
 // ── Time: "Total time" by default, with a switch to split it into prep and cook ──
 // Total-only sends the total as `cook` and leaves `prep` empty (stored as NULL).
 
@@ -403,10 +451,17 @@ export async function handleAddFromUrl(e) {
     const button = form.querySelector('button[type="submit"]');
     if (button.disabled) return;                       // already importing
 
-    // Reading a page with the local model can take a minute or two
+    // Reading a page with the local model can take a minute or two: say what's happening
     const label = button.textContent;
+    const status = form.querySelector('#import-status');
+    const messages = ['Opening the page…', 'Finding the ingredients…', 'Reading the steps…', 'Picking tags…', 'Almost there…'];
+    let step = 0;
+    const showStatus = () => { if (status) { status.hidden = false; status.textContent = messages[Math.min(step++, messages.length - 1)]; } };
+    showStatus();
+    const ticker = setInterval(showStatus, 6000);
     button.disabled = true;
     button.textContent = 'Reading the recipe…';
+    form.classList.add('is-busy');
 
     try {
         const response = await fetch('/api/recipes/import_recipe_url.php', {
@@ -416,10 +471,12 @@ export async function handleAddFromUrl(e) {
         const result = await response.json().catch(() => ({}));   // 401/500 can come back without JSON
 
         if (result.success) {
-            toast.success('Recipe imported. Check it over in My kitchen.');
+            toast.success('Recipe imported. Have a look and edit anything that came out wrong.');
             form.reset();
             document.getElementById('add-from-url-modal')?.classList.add('hidden');
             document.getElementById('personal-recipes')?.click();
+            // recipes.js reloads the list, recipe-modal.js opens the imported recipe
+            if (result.recipe_id) document.dispatchEvent(new CustomEvent('recipe:saved', { detail: { id: Number(result.recipe_id), open: true } }));
         } else if (response.status === 401) {
             toast.error('Log in to import recipes');
         } else {
@@ -428,6 +485,9 @@ export async function handleAddFromUrl(e) {
     } catch {
         toast.error('Could not reach the server. Try again.');
     } finally {
+        clearInterval(ticker);
+        if (status) status.hidden = true;
+        form.classList.remove('is-busy');
         button.disabled = false;
         button.textContent = label;
     }

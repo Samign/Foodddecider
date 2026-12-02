@@ -3,6 +3,7 @@ require_once __DIR__ . '/session.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/user_fetcher.php';
 require_once __DIR__ . '/helpers/recipe_helper.php';
+require_once __DIR__ . '/nutrition.php';
 
 function pgArrayLiteral(array $values): string {
     $escaped = array_map(
@@ -422,18 +423,7 @@ function getRecipeCards(array $opts = []): array {
             JOIN ingredients i ON i.id = ri.ingredient_id
             LEFT JOIN ingredient_densities iu ON iu.id = ri.ingredient_id
             CROSS JOIN LATERAL (
-                SELECT ri.amount * CASE LOWER(ri.unit)
-                    WHEN 'g'    THEN 1
-                    WHEN 'kg'   THEN 1000
-                    WHEN 'oz'   THEN 28.35
-                    WHEN 'lb'   THEN 453.6
-                    WHEN 'ml'   THEN COALESCE(iu.grams_per_ml, 1)
-                    WHEN 'l'    THEN 1000 * COALESCE(iu.grams_per_ml, 1)
-                    WHEN 'tsp'  THEN 5   * COALESCE(iu.grams_per_ml, 1)
-                    WHEN 'tbsp' THEN 15  * COALESCE(iu.grams_per_ml, 1)
-                    WHEN 'cup'  THEN 240 * COALESCE(iu.grams_per_ml, 1)
-                    ELSE iu.grams_per_piece      -- pieces / no unit
-                END AS grams
+                SELECT " . ingredientGramsSql() . " AS grams   -- shared with the weekly plan (includes/nutrition.php)
             ) g
             WHERE ri.recipe_id = r.id
         ) macros ON true";

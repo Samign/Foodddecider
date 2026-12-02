@@ -67,6 +67,7 @@ export function init() {
         if (target.id === 'delete-recipe-button')       return handleDelete(id);
         if (target.classList.contains('rv-save'))       return handleSave(id);
         if (target.classList.contains('rv-share'))      return shareRecipe(current);
+        if (target.classList.contains('rv-plan'))       return planRecipe(current);
         if (target.id === 'fork-recipe-button') {
             if (await requireLogin('fork recipes and make your own version')) forkRecipe(id);
             return;
@@ -370,11 +371,14 @@ function renderHeader(recipe) {
 
     const link = safeHttpUrl(recipe.link);
     const share = `<button type="button" class="btn rv-share"><span class="material-symbols-outlined" aria-hidden="true">share</span>Share</button>`;
+    const plan = `<button type="button" class="btn rv-plan" title="Add to your weekly plan"><span class="material-symbols-outlined" aria-hidden="true">calendar_add_on</span>Plan</button>`;
     q('.recipe-actions').innerHTML = recipe.is_owner
         ? `<button type="button" class="btn p" id="edit-recipe-button"><span class="material-symbols-outlined" aria-hidden="true">edit</span>Edit</button>
+           ${plan}
            ${share}
            <button type="button" class="btn danger-quiet" id="delete-recipe-button"><span class="material-symbols-outlined" aria-hidden="true">delete</span>Delete</button>`
         : `${saveButtonHtml(recipe.is_saved)}
+           ${plan}
            ${share}
            <button type="button" class="btn" id="fork-recipe-button"><span class="material-symbols-outlined" aria-hidden="true">call_split</span>Fork</button>
            ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer nofollow" class="btn">
@@ -497,5 +501,26 @@ export async function handleSave(recipeId) {
         show(wasSaved);
         bumpCount(counter, wasSaved ? 1 : -1, { format: n => plural(n, 'save') });
         toast.error(error.message || 'Could not save the recipe');
+    }
+}
+
+// ── Weekly plan ──────────────────────────────────────────────────────────────
+
+async function planRecipe(recipe) {
+    if (!await requireLogin('plan your week')) return;
+    const { askPlanDay, addToPlan, dayName, parseDate } = await import('./plan-dialogs.js');
+    const choice = await askPlanDay(recipe.title);
+    if (!choice) return;
+    try {
+        const item = await addToPlan(recipe.id, choice.date, choice.servings);
+        const when = dayName(parseDate(choice.date));
+        if (document.getElementById('plan')) {            // on the plan page: show it there
+            document.dispatchEvent(new CustomEvent('plan:added', { detail: item }));
+            toast.success(`Added to ${when}`);
+        } else {
+            toast.success(`Added to your plan for ${when}`, { action: { label: 'See week', href: `/plan?week=${choice.date}` } });
+        }
+    } catch (error) {
+        toast.error(error.message || 'Could not add it to your plan');
     }
 }

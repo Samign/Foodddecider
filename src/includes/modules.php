@@ -31,7 +31,6 @@ function getHeadAssets()
     <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400..800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/assets/style.css">
-    <link rel="stylesheet" href="/assets/redesign.css">
     <?php
 }
 
@@ -51,7 +50,7 @@ function getNavBar()
             <kbd>⌘K</kbd>
         </form>
         <?php if ($user): ?>
-            <!-- Weekly plan: add here once the feature exists, e.g. <a class="tbtn hm" href="/plan">Weekly plan</a> -->
+            <a class="tbtn hm" href="/plan"<?php echo strtok($_SERVER['REQUEST_URI'] ?? '', '?') === '/plan' ? ' aria-current="page"' : ''; ?>>Weekly plan</a>
             <button type="button" class="tbtn hm social-tab">Groups<span class="badge hidden">0</span></button>
             <button type="button" class="tbtn shopping-list-button">Shopping list</button>
             <i class="vr hm" aria-hidden="true"></i>
@@ -342,7 +341,11 @@ function getExpandedModal()
     <div class="modal hidden" id="profile-modal">
         <div class="user-info"><?php echo htmlspecialchars($user['username']); ?></div>
         <div class="flex">
-            <a href="/user/<?php echo htmlspecialchars($user['username']); ?>">View profile</a>
+            <a href="/user/<?php echo htmlspecialchars($user['username']); ?>"><span class="material-symbols-outlined" aria-hidden="true">person</span> View profile</a>
+            <!-- Phones hide these in the top bar, so they live here too -->
+            <a class="sm-only" href="/plan"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span> Weekly plan</a>
+            <a class="sm-only" href="#" data-proxy=".social-tab"><span class="material-symbols-outlined" aria-hidden="true">group</span> Groups</a>
+            <a class="sm-only" href="#" data-proxy="#nav-saved"><span class="material-symbols-outlined" aria-hidden="true">bookmark</span> Saved</a>
             <a href="/auth/logout.php"> <span class="material-symbols-outlined">logout</span> Log out</a>
         </div>
         <button type="button" id="theme-toggle">
@@ -501,124 +504,166 @@ function getFilterMenu()
 function addEditModal()
 {
     ?>
-    <div class="modal hidden" id="add-choice">
-        <div class="add-option" id="add-from-url">
-            <span class="material-symbols-outlined">link</span>
-            <p>Import from URL</p>
-        </div>
-        <div class="add-option" id="add-manually">
-            <span class="material-symbols-outlined">edit</span>
-            <p>Add manually</p>
+    <div class="modal hidden" id="add-choice" role="dialog" aria-modal="true" aria-labelledby="add-choice-title">
+        <button type="button" class="close-button" aria-label="Close">&times;</button>
+        <h2 id="add-choice-title">Add a recipe</h2>
+        <p class="choice-sub">How would you like to start?</p>
+        <div class="add-options">
+            <button type="button" class="add-option" id="add-from-url">
+                <span class="material-symbols-outlined icon-background" aria-hidden="true">link</span>
+                <span class="add-option-text">
+                    <strong>Import from a link</strong>
+                    <small>Paste a recipe page. We fill in the ingredients, steps and tags for you.</small>
+                </span>
+                <span class="material-symbols-outlined add-option-go" aria-hidden="true">arrow_forward</span>
+            </button>
+            <button type="button" class="add-option" id="add-manually">
+                <span class="material-symbols-outlined icon-background" aria-hidden="true">edit_note</span>
+                <span class="add-option-text">
+                    <strong>Write it yourself</strong>
+                    <small>Start from an empty recipe. Perfect for family classics.</small>
+                </span>
+                <span class="material-symbols-outlined add-option-go" aria-hidden="true">arrow_forward</span>
+            </button>
         </div>
     </div>
 
-    <div class="modal hidden" id="add-from-url-modal">
-        <span class="close-button">&times;</span>
+    <div class="modal hidden" id="add-from-url-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
+        <button type="button" class="close-button" aria-label="Close">&times;</button>
         <form id="import-url-form">
-            <label for="url">Recipe URL</label>
-            <input type="text" name="url" id="url" placeholder="Paste the link to a recipe page">
-            <button type="submit">Import recipe</button>
+            <span class="material-symbols-outlined icon-background" aria-hidden="true">link</span>
+            <h2 id="import-title">Import from a link</h2>
+            <p class="choice-sub">Paste the address of a recipe page. We read it and save it to My kitchen, so you can check it over.</p>
+            <label class="l" for="url">Recipe link</label>
+            <input class="in-t" type="text" name="url" id="url" placeholder="https://" inputmode="url" autocomplete="off" required>
+            <p class="import-status" id="import-status" role="status" hidden></p>
+            <button type="submit" class="btn p">Import recipe</button>
+            <small class="import-note">Reading a page can take up to a minute. You can keep the window open while it works.</small>
         </form>
     </div>
 
-    <div class="modal hidden" id="add-menu">
-        <span class="close-button">&times;</span>
+    <div class="modal hidden" id="add-menu" role="dialog" aria-modal="true" aria-labelledby="form-title">
         <form id="add-recipe-form" class="fm dlg">
-            <h2 class="form-title">Add a recipe</h2>
-
-            <div class="top2">
-                <div class="upload-box" id="uploadBox" <?= imageRulesAttributes() ?>>
-                    <input name="picture" type="file" id="picture" accept="image/jpeg,image/png,image/webp,image/gif" hidden aria-describedby="photo-message">
-                    <label for="picture" class="upload-label">
-                        <div class="upload-content" id="uploadContent">
-                            <span class="material-symbols-outlined icon-background">add_a_photo</span>
-                            <p>Add a photo</p>
-                            <p>JPG, PNG, WEBP or GIF, up to <?= (int)(IMAGE_MAX_BYTES / 1024 / 1024) ?> MB. Optional</p>
-                        </div>
-                        <img id="preview" class="preview hidden" alt="">
-                    </label>
-                    <p class="photo-message" id="photo-message" role="alert" hidden></p>
+            <header class="form-head">
+                <div>
+                    <h2 class="form-title" id="form-title">Add a recipe</h2>
+                    <p class="form-sub">Only a title, ingredients and steps are needed. The rest is up to you.</p>
                 </div>
-                <div class="fm">
-                    <div><label class="l" for="name">Title</label><input class="in-t" type="text" name="name" id="name" autocomplete="off" required></div>
-                    <div><label class="l" for="description">One line about it</label><input class="in-t" type="text" name="description" id="description"></div>
-                    <div><label class="l" for="link">Where it’s from (optional)</label><input class="in-t" type="text" name="link" id="link"></div>
-                </div>
-            </div>
+                <button type="button" class="close-button" aria-label="Close">&times;</button>
+            </header>
 
-            <div>
-                <label class="l" for="course">What kind of meal</label>
-                <select class="course-dropdown" name="course" id="course"></select>
-            </div>
-
-            <fieldset>
-                <legend>How long does it take?</legend>
-                <div class="tbox">
-                    <div class="tin">
-                        <div id="prep-wrap" hidden><label for="prep">Prep</label><input type="number" name="prep" id="prep" min="0"></div>
-                        <div><label for="cook" id="cook-label">Total time</label><input type="number" name="cook" id="cook" min="1"></div>
-                        <span class="u">min</span>
-                        <span class="u" id="time-sum"></span>
+            <section class="form-card" aria-labelledby="fs-basics">
+                <h3 class="form-step" id="fs-basics"><span>1</span>The basics</h3>
+                <div class="top2">
+                    <div class="upload-box" id="uploadBox" <?= imageRulesAttributes() ?>>
+                        <input name="picture" type="file" id="picture" accept="image/jpeg,image/png,image/webp,image/gif" hidden aria-describedby="photo-message">
+                        <label for="picture" class="upload-label">
+                            <div class="upload-content" id="uploadContent">
+                                <span class="material-symbols-outlined icon-background">add_a_photo</span>
+                                <p>Add a photo</p>
+                                <p>Click or drop a JPG, PNG, WEBP or GIF, up to <?= (int)(IMAGE_MAX_BYTES / 1024 / 1024) ?> MB</p>
+                            </div>
+                            <img id="preview" class="preview hidden" alt="">
+                        </label>
+                        <p class="photo-message" id="photo-message" role="alert" hidden></p>
                     </div>
-                    <label class="sw"><input type="checkbox" id="split-time" role="switch"><span>Split into prep and cook time</span></label>
+                    <div class="fm">
+                        <div><label class="l" for="name">Title <span class="req">needed</span></label><input class="in-t" type="text" name="name" id="name" autocomplete="off" maxlength="255" placeholder="e.g. Grandma’s tomato soup" required></div>
+                        <div><label class="l" for="description">One line about it</label><input class="in-t" type="text" name="description" id="description" placeholder="What makes it good, in a sentence"></div>
+                        <div><label class="l" for="link">Where it’s from</label><input class="in-t" type="text" name="link" id="link" inputmode="url" placeholder="A link to the original, if there is one"></div>
+                    </div>
                 </div>
-            </fieldset>
+            </section>
 
-            <div><label class="l" for="servings">Servings</label><input class="in-t" type="number" name="servings" id="servings" min="1" value="4" style="max-width:8rem"></div>
+            <section class="form-card" aria-labelledby="fs-details">
+                <h3 class="form-step" id="fs-details"><span>2</span>Details</h3>
+                <div class="details-grid">
+                    <div>
+                        <label class="l" for="course">What kind of meal</label>
+                        <select class="course-dropdown in-t" name="course" id="course"></select>
+                    </div>
+                    <div>
+                        <label class="l" for="servings">Servings</label>
+                        <input class="in-t" type="number" name="servings" id="servings" min="1" max="100" value="4">
+                    </div>
+                    <fieldset class="details-time">
+                        <legend>How long does it take?</legend>
+                        <div class="tbox">
+                            <div class="tin">
+                                <div id="prep-wrap" hidden><label for="prep">Prep</label><input type="number" name="prep" id="prep" min="0"></div>
+                                <div><label for="cook" id="cook-label">Total time</label><input type="number" name="cook" id="cook" min="1" placeholder="30"></div>
+                                <span class="u">min</span>
+                                <span class="u" id="time-sum"></span>
+                            </div>
+                            <label class="sw"><input type="checkbox" id="split-time" role="switch"><span>Split into prep and cook time</span></label>
+                        </div>
+                    </fieldset>
+                </div>
+            </section>
 
-            <fieldset>
-                <legend>Tags</legend>
-                <div class="tags-container"><div class="tags chips"></div></div>
-                <div class="tag-suggestions"><div class="suggested-tags chips"></div></div>
+            <section class="form-card" aria-labelledby="fs-tags">
+                <h3 class="form-step" id="fs-tags"><span>3</span>Tags</h3>
+                <p class="form-hint">A few tags help people (and the decider) find it. Tap to add.</p>
+                <div class="tags-container"><div class="tags chips" aria-label="Chosen tags"></div></div>
                 <div class="tag-search">
-                    <input type="text" class="in-t tag_search" placeholder="Search or add your own tag">
-                    <button type="button" id="add-tag" class="btn">Add tag</button>
+                    <input type="text" class="in-t tag_search" placeholder="Search or make your own tag" aria-label="Search or make your own tag">
+                    <button type="button" id="add-tag" class="btn">Add</button>
                     <div class="search-results"></div>
                 </div>
-            </fieldset>
+                <div class="tag-suggestions"><div class="suggested-tags chips"></div></div>
+            </section>
 
-            <div class="rvb">
-                <fieldset>
-                    <legend>Ingredients</legend>
+            <div class="rvb form-lists">
+                <section class="form-card" aria-labelledby="fs-ingredients">
+                    <h3 class="form-step" id="fs-ingredients"><span>4</span>Ingredients <span class="req">needed</span></h3>
+                    <p class="form-hint">One per line, amount first: “300 g pasta”. Enter adds the next line.</p>
                     <div id="ingredients">
                         <div class="section-group" data-section="0">
                             <?php titleInput('ingredient_sections'); ?>
                             <div class="ingredients-container">
                                 <div class="ingredient-item">
-                                    <span>•</span>
-                                    <input type="text" name="ingredient_sections[0][ingredients][]" class="ingredient-text" autocomplete="off" placeholder="e.g. 300 g pasta">
+                                    <span aria-hidden="true">•</span>
+                                    <input type="text" name="ingredient_sections[0][ingredients][]" class="ingredient-text" autocomplete="off" placeholder="e.g. 300 g pasta" aria-label="Ingredient">
+                                    <button type="button" class="row-remove" aria-label="Remove this line">&times;</button>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <button type="button" class="btn" id="add-ingredient">Add ingredient</button>
-                    <?php addSection('add-ingredient-section'); ?>
+                    <div class="list-actions">
+                        <button type="button" class="btn" id="add-ingredient"><span class="material-symbols-outlined" aria-hidden="true">add</span>Ingredient</button>
+                        <?php addSection('add-ingredient-section'); ?>
+                    </div>
                     <div class="autocomplete-list"></div>
-                </fieldset>
-                <fieldset>
-                    <legend>Steps</legend>
+                </section>
+                <section class="form-card" aria-labelledby="fs-steps">
+                    <h3 class="form-step" id="fs-steps"><span>5</span>Steps <span class="req">needed</span></h3>
+                    <p class="form-hint">Short steps are easier to follow at the stove.</p>
                     <div id="instructions">
                         <div class="section-group" data-section="0">
                             <?php titleInput('step_sections'); ?>
                             <div class="instruction-container">
                                 <div class="instruction-box">
                                     <span class="instruction-number">01</span>
-                                    <input class="instruction-text" type="text" name="step_sections[0][steps][]" placeholder="Describe the step">
+                                    <input class="instruction-text" type="text" name="step_sections[0][steps][]" placeholder="Describe the step" aria-label="Step">
+                                    <button type="button" class="row-remove" aria-label="Remove this step">&times;</button>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <button type="button" class="btn" id="add-step">Add step</button>
-                    <?php addSection('add-step-section'); ?>
-                </fieldset>
+                    <div class="list-actions">
+                        <button type="button" class="btn" id="add-step"><span class="material-symbols-outlined" aria-hidden="true">add</span>Step</button>
+                        <?php addSection('add-step-section'); ?>
+                    </div>
+                </section>
             </div>
 
             <div class="save">
-                <div class="seg" id="public-checkbox-container">
+                <div class="seg" id="public-checkbox-container" role="group" aria-label="Who can see it">
                     <button type="button" class="private-button" id="private">Private</button>
                     <button type="button" class="public-button selected" id="public">Public</button>
                     <input type="hidden" name="public" id="save-as-public" value="1">
                 </div>
+                <span class="form-status" id="form-status" aria-live="polite"></span>
                 <button type="submit" class="btn p save-recipe-button">Save recipe</button>
             </div>
         </form>
@@ -629,19 +674,18 @@ function addEditModal()
 
 function addSection($id) {
     ?>
-    <div class="add-section" id="<?php echo htmlspecialchars($id); ?>">
-        <span class="material-symbols-outlined">add</span>
-        <span>ADD SECTION</span>            
-    </div>
+    <button type="button" class="add-section" id="<?php echo htmlspecialchars($id); ?>">
+        <span class="material-symbols-outlined" aria-hidden="true">segment</span>
+        <span>Add a section</span>
+    </button>
     <?php
 }
 
 function titleInput($name){
     ?>
-    <div class="flex">
-        <span>•</span>
+    <div class="flex section-title">
         <input class="section-title-input" type="text" name="<?php echo htmlspecialchars($name); ?>[0][title]"
-        placeholder="Section title (optional)" value="">
+        placeholder="Section name, like “For the sauce” (optional)" value="" aria-label="Section name">
     </div>
     <?php
 }

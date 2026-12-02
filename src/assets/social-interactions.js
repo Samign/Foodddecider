@@ -1,5 +1,5 @@
 import { toast } from './toast.js';
-import { escapeHtml } from './recipe-cards.js';
+import { escapeHtml, avatarUrl } from './recipe-cards.js';
 import { confirmDialog } from './dialog.js';
 import { api, plural } from './ui.js';
 
@@ -222,7 +222,16 @@ function renderGroups(groups) {
         groupElement.innerHTML = `
             <div class="group-text">
                 <p class="group-name">${escapeHtml(group.group_name)}</p>
-                ${group.member_count != null ? `<small>${plural(Number(group.member_count), 'member')}</small>` : ''}
+                <ul class="group-members" aria-label="Members">
+                    ${(group.members ?? []).map(m => `
+                        <li class="${m.is_you ? 'is-you' : ''}">
+                            <img src="${avatarUrl(m.username, m.image_base)}" data-fallback="${avatarUrl(m.username, m.image_base, '')}" alt="" loading="lazy">
+                            ${m.is_you
+                                ? '<span>You</span>'
+                                : `<a href="/user/${encodeURIComponent(m.username)}">${escapeHtml(m.username)}</a>`}
+                            ${m.is_owner ? '<small>owner</small>' : ''}
+                        </li>`).join('')}
+                </ul>
             </div>
             <button type="button" class="btn leave-group" data-id="${escapeHtml(group.id)}" data-name="${escapeHtml(group.group_name)}">Leave</button>
         `;
