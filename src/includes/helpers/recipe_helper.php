@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../ingredient_matcher.php';
+
 function extractSourceKey(string $url): ?string {
     $host = parse_url(trim($url), PHP_URL_HOST);
     if (!$host) {
@@ -134,57 +136,7 @@ function findOrCreateTag(PDO $db, string $tagName): int {
     return (int) $stmt->fetchColumn();
 }
 
-function match_ingredient($db, $ingredient) {
-    $normalized = normalizeName($ingredient);
-    
-    if (empty($normalized)) {
-        return null;
-    }
-    
-    // Exact match (using LOWER to ensure it matches regardless of DB casing)
-    $stmt = $db->prepare("
-        SELECT id, name_en
-        FROM ingredients 
-        WHERE LOWER(name_sv) = :name OR LOWER(name_en) = :name
-        LIMIT 1
-    ");
-
-    $stmt->execute([':name' => $normalized]);
-    $result = $stmt->fetch(PDO::FETCH_ASSOC); 
-
-    if ($result) {
-        return [
-            'id' => $result['id'],
-            'name' => $result['name_en'] // Standardizing return to always use English base name if preferred
-        ];
-    }
-
-    // Fuzzy match (Using GREATEST to score against both languages accurately)
-    $stmt = $db->prepare("
-        SELECT 
-            id, 
-            name_en, 
-            name_sv, 
-            name_de, 
-            GREATEST(similarity(name_en, :name), similarity(name_sv, :name)) AS score 
-        FROM ingredients 
-        WHERE name_sv % :name OR name_en % :name
-        ORDER BY score DESC
-        LIMIT 1
-    ");
-
-    $stmt->execute([':name' => $normalized]);
-    $result = $stmt->fetch(PDO::FETCH_ASSOC); 
-
-    if ($result && $result['score'] > 0.4) {
-        return [
-            'id' => $result['id'],
-            'name' => $result['name_en']
-        ];
-    }
-    
-    return null;
-}
+// match_ingredient() lives in includes/ingredient_matcher.php
 
 function saveStepSections(PDO $db, int $recipeId, array $stepSections): void {
 

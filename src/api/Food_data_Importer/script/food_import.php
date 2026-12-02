@@ -57,6 +57,11 @@ const BATCH_SIZE = 500;
 
 const USDA_NUTRIENT_MAP = [
     1008 => 'energy_kcal',
+    // Foundation Foods mostly leave 1008 out and report energy as Atwater kcal instead.
+    // Only used when 1008 is missing (see extractUSDARow).
+    2047 => '_kcal_atwater_general',
+    2048 => '_kcal_atwater_specific',
+    1062 => '_kj',
     1003 => 'protein_g',
     1005 => 'carbs_g',
     1004 => 'fat_g',
@@ -70,6 +75,8 @@ const USDA_NUTRIENT_MAP = [
 const OFF_NUTRIENT_MAP = [
     'energy-kcal_100g'   => 'energy_kcal',
     'energy_kcal_100g'   => 'energy_kcal',   // alternate spelling in some records
+    'energy-kj_100g'     => '_kj',           // many EU products only give kJ
+    'energy_100g'        => '_kj',           // OFF's plain "energy" is kJ
     'proteins_100g'      => 'protein_g',
     'carbohydrates_100g' => 'carbs_g',
     'fat_100g'           => 'fat_g',
@@ -124,6 +131,23 @@ if ($type === 'off') {
 }
 
 // ─── USDA import ─────────────────────────────────────────────────────────────
+
+/**
+ * kcal per 100 g from whatever the source gave: kcal, else USDA's Atwater kcal, else kJ / 4.184,
+ * else worked out from protein, carbs and fat. Without this, USDA Foundation foods (butter, flour,
+ * milk...) and most EU shop products were saved without kcal and never counted in a recipe.
+ */
+function energyKcal(array $n): ?float
+{
+    foreach (['energy_kcal', '_kcal_atwater_specific', '_kcal_atwater_general'] as $key) {
+        if (isset($n[$key]) && $n[$key] > 0) return round((float)$n[$key], 2);
+    }
+    if (isset($n['_kj']) && $n['_kj'] > 0) return round($n['_kj'] / 4.184, 2);
+    if (isset($n['protein_g']) || isset($n['carbs_g']) || isset($n['fat_g'])) {
+        return round(4 * ($n['protein_g'] ?? 0) + 4 * ($n['carbs_g'] ?? 0) + 9 * ($n['fat_g'] ?? 0), 2);
+    }
+    return null;
+}
 
 function importUSDA(PDO $pdo, string $file, string $type, bool $dryRun): void
 {
@@ -220,7 +244,7 @@ function extractUSDARow(array $food): array
         // USDA has no multilingual names — fill in later with a translation pass if needed.
         'name_sv'     => null,
         'name_de'     => null,
-        'energy_kcal' => $nutrients['energy_kcal'] ?? null,
+        'energy_kcal' => energyKcal($nutrients),
         'protein_g'   => $nutrients['protein_g']   ?? null,
         'carbs_g'     => $nutrients['carbs_g']     ?? null,
         'fat_g'       => $nutrients['fat_g']       ?? null,
@@ -372,7 +396,7 @@ function extractOFFRow(array $p): array
         'name_en'     => trim((string)($nameEn ?? '')),
         'name_sv'     => $nameSv !== null ? trim((string)$nameSv) : null,
         'name_de'     => $nameDe !== null ? trim((string)$nameDe) : null,
-        'energy_kcal' => $nutrients['energy_kcal'] ?? null,
+        'energy_kcal' => energyKcal($nutrients),
         'protein_g'   => $nutrients['protein_g']   ?? null,
         'carbs_g'     => $nutrients['carbs_g']      ?? null,
         'fat_g'       => $nutrients['fat_g']        ?? null,
@@ -653,6 +677,12 @@ function createTablesIfNeeded(PDO $pdo): void
         -- Full-text search (word matching — used for longer search queries)
         CREATE INDEX IF NOT EXISTS idx_ingredients_fts_en
             ON ingredients USING GIN (to_tsvector('english', coalesce(name_en, '')));
+
+        -- The same, only for USDA rows and the built-in staples (source 'basic'): ingredient_matcher.php searches these first, and with
+        -- Open Food Facts loaded the full index would make every match wade through product names
+        CREATE INDEX IF NOT EXISTS idx_ingredients_fts_basics
+            ON ingredients USING GIN (to_tsvector('english', coalesce(name_en, '')))
+            WHERE source IN ('usda', 'basic');
 
         -- Trigram index (fuzzy / autocomplete — handles typos like 'chiken')
         CREATE INDEX IF NOT EXISTS idx_ingredients_trgm_en

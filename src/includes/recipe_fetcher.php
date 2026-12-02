@@ -128,7 +128,8 @@ function getRecipe($id): ?array {
                     'ingredient_name', ri.ingredient_name,
                     'amount', ri.amount,
                     'unit', ri.unit,
-                    'calories_per_100g', i.energy_kcal,
+                    'calories_per_100g', " . kcalSql() . ",
+                    'grams', " . ingredientGramsSql() . ",   -- the same weight the cards and the weekly plan count
                     'protein_per_100g', i.protein_g,
                     'carbs_per_100g', i.carbs_g,
                     'fat_per_100g', i.fat_g,
@@ -412,10 +413,8 @@ function getRecipeCards(array $opts = []): array {
         ) mv ON true";
     }
 
-    $needMacros = str_starts_with($orderBy, 'calories')
-               || str_starts_with($orderBy, 'protein')
-               || $usesMacroFilter
-               || !empty($opts['with_macros']);
+    // Recipe cards show kcal and protein, so every list has them
+    $needMacros = true;
 
     if ($needMacros) {
         $macroSelect = "ROUND(macros.kcal) AS kcal_per_serving,
@@ -423,7 +422,7 @@ function getRecipeCards(array $opts = []): array {
         $joins .= "
         LEFT JOIN LATERAL (
             SELECT
-                SUM(g.grams * i.energy_kcal / 100.0)::numeric
+                SUM(g.grams * " . kcalSql() . " / 100.0)::numeric
                     / GREATEST(COALESCE(r.servings, 1), 1) AS kcal,
                 SUM(g.grams * i.protein_g / 100.0)::numeric
                     / GREATEST(COALESCE(r.servings, 1), 1) AS protein

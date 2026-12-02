@@ -1012,6 +1012,8 @@ select.in-t { appearance: auto; cursor: pointer; }
     font-size: .8rem;
     color: var(--mute);
 }
+.card-macros { display: flex; flex-wrap: wrap; gap: .2rem .8rem; margin: -.2rem 0 .55rem; }
+.card-macros .nut { font-size: .8rem; color: var(--ink); font-weight: 500; }
 .card-have { margin: 0 0 .5rem; font-size: .85rem; font-weight: 600; color: var(--dill); }
 .card-tags { display: flex; flex-wrap: wrap; gap: .3rem; }
 .card-tags span {

@@ -154,32 +154,15 @@ function renderMacroWheel(macrosContainer, ingredientMacrosJson, servings = 1) {
     const included = [];
     const skipped  = [];
 
-    const VOLUME_TO_ML = { 'ml': 1, 'cl': 10, 'l': 1000, 'dl': 100, 'krm': 1, 'tsp': 4.92, 'tbsp': 14.79, 'cup': 240, 'fl_oz': 29.57, 'pint': 568 };
-    const WEIGHT_TO_G = { 'g': 1, 'kg': 1000, 'mg': 0.001, 'oz': 28.3495, 'lb': 453.592 };
-    const COUNT_UNITS = ['piece', 'pcs', 'slice', 'clove', 'pinch', 'handful'];
-
     const totals = macros.reduce((t, macro) => {
         if (macro.calories_per_100g == null) {
             skipped.push(macro.ingredient_name);
             return t;
         }
 
-        let grams = null;
-        const unit = macro.unit?.toLowerCase() ?? '';
-
-        if (WEIGHT_TO_G[unit]) {
-            grams = macro.amount * WEIGHT_TO_G[unit];
-        } else if (VOLUME_TO_ML[unit]) {
-            if (macro.grams_per_ml != null) {
-                grams = macro.amount * VOLUME_TO_ML[unit] * macro.grams_per_ml;
-            }
-        } else if (COUNT_UNITS.includes(unit)) {
-            if (macro.grams_per_piece != null) {
-                grams = macro.amount * macro.grams_per_piece;
-            }
-        } else if (unit === '') {
-            grams = macro.amount;
-        }
+        // The server works out the weight (includes/nutrition.php), the same way the cards and the
+        // weekly plan do, so all three show the same numbers
+        const grams = macro.grams == null ? null : Number(macro.grams);
 
         if (grams == null || isNaN(grams)) {
             skipped.push(macro.ingredient_name);
@@ -189,9 +172,9 @@ function renderMacroWheel(macrosContainer, ingredientMacrosJson, servings = 1) {
         included.push(macro.ingredient_name);
         const f = (grams / perServing) / 100;
         t.calories += macro.calories_per_100g * f;
-        t.protein  += macro.protein_per_100g  * f;
-        t.carbs    += macro.carbs_per_100g    * f;
-        t.fat      += macro.fat_per_100g      * f;
+        t.protein  += (macro.protein_per_100g ?? 0) * f;
+        t.carbs    += (macro.carbs_per_100g   ?? 0) * f;
+        t.fat      += (macro.fat_per_100g     ?? 0) * f;
         return t;
     }, { calories: 0, protein: 0, carbs: 0, fat: 0 });
 
@@ -295,7 +278,7 @@ function renderIngredients(ingredientsEl, recipeIngredients, recipeSections, cov
 
         let badge = '';
         if (coverage?.skipped.has(name)) {
-            badge = `<span class="ingredient-macro-badge skipped" title="Not counted in the nutrition (no data)">
+            badge = `<span class="ingredient-macro-badge skipped" title="Not counted in the nutrition (no data, or no amount to weigh)">
                         <span class="material-symbols-outlined">question_mark</span>
                      </span>`;
         }

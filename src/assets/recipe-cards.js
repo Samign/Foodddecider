@@ -63,6 +63,17 @@ function getTagsHtml(recipe) {
         : '';
 }
 
+// kcal and protein per serving (recipe_fetcher.php); left out when no ingredient could be counted
+function getMacrosHtml(recipe) {
+    const kcal = Number(recipe.kcal_per_serving);
+    if (!(kcal > 0)) return '';
+    const protein = Number(recipe.protein_per_serving);
+    return `<p class="card-macros" aria-label="Per serving">
+        <span class="nut kcal">${Math.round(kcal)} kcal</span>
+        ${protein > 0 ? `<span class="nut protein">${Math.round(protein)} g protein</span>` : ''}
+    </p>`;
+}
+
 // Only present when the "I have" filter is on (recipe_fetcher.php adds the columns)
 function getMatchHtml(recipe) {
     if (recipe.ingredient_matches == null || !recipe.ingredient_total) return '';
@@ -85,6 +96,7 @@ export function getRecipeHtml(recipe) {
                 </div>
                 <h3>${escapeHtml(recipe.title)}</h3>
                 ${recipe.is_owner ? '' : `<button type="button" class="saves ${recipe.is_saved ? 'filled' : ''}" aria-pressed="${Boolean(recipe.is_saved)}" aria-label="Save ${escapeHtml(recipe.title)}" title="Save"><span class="material-symbols-outlined bookmark-icon">bookmark</span></button>`}
+                ${getMacrosHtml(recipe)}
                 ${getMatchHtml(recipe)}
                 ${getTagsHtml(recipe)}
             </div>

@@ -197,9 +197,17 @@ def parse_ingredient_line(line: str) -> Optional[dict]:
             pack = re.match(r"x\s*", rest, re.I)
             inner = _measure_at(rest, pack.end()) if pack else None
             if inner and amount is not None and inner[0] is not None:
-                container = re.match(rf"\s*(?:{_unit_alt})\b\.?", rest[inner[2]:], re.I)
-                tail = rest[inner[2] + (container.end() if container else 0):]
-                desc = rest[pack.end():inner[2] + (container.end() if container else 0)].strip()
+                inner_end = inner[2]
+                # "2 x 200g/7oz cans": skip the second measure before the container word
+                dual = re.match(r"\s*(?:/|\()\s*", rest[inner_end:])
+                if dual:
+                    other = _measure_at(rest, inner_end + dual.end())
+                    if other:
+                        close = re.match(r"\s*\)", rest[other[2]:])
+                        inner_end = other[2] + (close.end() if close else 0)
+                container = re.match(rf"\s*(?:{_unit_alt})\b\.?", rest[inner_end:], re.I)
+                tail = rest[inner_end + (container.end() if container else 0):]
+                desc = rest[pack.end():inner_end + (container.end() if container else 0)].strip()
                 extra_notes.append(re.sub(r"(?<=\d)\s+(?=[a-zA-Z])", "", desc))   # "145g cans": the count is in the amount
                 amount, unit, rest = amount * inner[0], inner[1], tail
             else:
@@ -214,6 +222,13 @@ def parse_ingredient_line(line: str) -> Optional[dict]:
                         rest = rest[cont.end():]
         else:
             rest = text
+
+    # "198g can sweetcorn", "400 g tin chopped tomatoes": the container is a note, not part of the food
+    if unit in METRIC_UNITS or unit in ("oz", "lb"):
+        holder = re.match(r"\s*(?P<c>cans?|tins?|jars?|packs?|packets?|bags?|tubs?|bottles?|cartons?|pots?|burkar?|förp(?:ackning)?|paket|påsar?)\b\.?\s*(?:of\s+)?", rest, re.I)
+        if holder and rest[holder.end():].strip():
+            extra_notes.append(f"{format_amount(amount)}{unit} {holder['c'].lower()}" if amount is not None else holder["c"].lower())
+            rest = rest[holder.end():]
 
     if unit in SILENT_UNITS:
         unit = None

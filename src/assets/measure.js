@@ -37,6 +37,13 @@ const FALLBACK_DENSITY = [
     [/water|vatten|stock|buljong|broth/, 1.0],
     [/\bsalt\b/, 1.2],
     [/grated cheese|parmesan|riven ost/, 0.4],
+    [/sweetcorn|\bcorn|majs/, 0.7],
+    [/peas|ärtor/, 0.6],
+    [/crème|creme|gräddfil/, 1.03],
+    [/vinegar|vinäger|soy|soja|juice|saft|wine|\bvin\b/, 1.02],
+    [/tomato|tomat|passata/, 1.03],
+    [/baking powder|bakpulver|bicarbonate|baking soda|bikarbonat/, 0.9],
+    [/spice|cumin|paprika|cinnamon|kanel|pepper|peppar|curry|oregano|thyme|timjan|chilli|chili/, 0.5],
 ];
 
 export function densityOf(ingredient) {

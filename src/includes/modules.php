@@ -231,7 +231,7 @@ function getDecider()
                     </div>
                     <button type="button" class="chip" id="ing-all" aria-pressed="false" hidden>Must use all of them</button>
                     <div class="ing-search">
-                        <input class="in-t" id="iq" type="text" autocomplete="off" placeholder="Add what’s in your kitchen, like tofu" aria-label="Add an ingredient you have">
+                        <input class="in-t" id="iq" type="text" autocomplete="off" placeholder="Add what you have" aria-label="Add an ingredient you have">
                         <div class="autocomplete-list"></div>
                     </div>
                     <p class="hint">Pick what you have and we’ll show what you can make. Closest matches come first.</p>

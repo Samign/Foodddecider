@@ -27,6 +27,13 @@ const FALLBACK_DENSITY = [
     'water|vatten|stock|buljong|broth'                           => 1.0,
     '\\msalt\\M'                                                 => 1.2,
     'grated cheese|parmesan|riven ost'                           => 0.4,
+    'sweetcorn|\\mcorn|majs'                                    => 0.7,
+    'peas|ärtor'                                                 => 0.6,
+    'yogh?urt|crème|creme|gräddfil'                              => 1.03,
+    'vinegar|vinäger|soy|soja|juice|saft|wine|vin\\M'          => 1.02,
+    'tomato|tomat|passata'                                       => 1.03,
+    'baking powder|bakpulver|bicarbonate|baking soda|bikarbonat' => 0.9,
+    'spice|cumin|paprika|cinnamon|kanel|pepper|peppar|curry|oregano|thyme|timjan|chilli|chili' => 0.5,
 ];
 
 /** SQL for the ingredient's g/ml: the database's, else the list above, else NULL (not counted). */
@@ -39,13 +46,74 @@ function densitySql(): string {
 }
 
 /**
+ * Typical weight of one, for ingredients the database has no piece weight for ("2 eggs", "3 garlic cloves").
+ * Checked in order on the recipe's own ingredient name, specific names first.
+ */
+const FALLBACK_PIECE = [
+    'spring onion|scallion|salladslök'            => 15,
+    'garlic|vitlök'                               => 5,
+    '\\megg|\\mägg'                           => 50,
+    'onion|\\mlök'                              => 110,
+    'shallot|schalottenlök'                       => 30,
+    'sweet potato|sötpotatis'                     => 200,
+    'potato|potatis'                              => 170,
+    'carrot|morot|morötter'                       => 60,
+    'cherry tomato|körsbärstomat'                 => 15,
+    'tomato|tomat'                                => 120,
+    'lemon|citron'                                => 85,
+    '\\mlime'                                   => 65,
+    'chicken breast|kycklingbröst|kycklingfilé'   => 170,
+    'chicken thigh|kycklinglår'                   => 110,
+    'sausage|korv'                                => 60,
+    'avocado'                                     => 150,
+    'banana|banan'                                => 120,
+    'apple|äpple'                                 => 180,
+    'pepper|paprika'                              => 150,
+    'courgette|zucchini'                          => 200,
+    'aubergine|eggplant'                          => 300,
+    'chilli|chili'                                => 15,
+    'tortilla|wrap'                               => 45,
+    'stock cube|buljongtärning'                   => 10,
+];
+
+/** Fixed weights for units that don't depend much on what's in them. */
+const UNIT_GRAMS = [
+    'can' => 400, 'tin' => 400, 'pinch' => 0.4, 'stick' => 113, 'handful' => 30,
+    'bunch' => 30, 'sprig' => 1, 'knob' => 15,
+];
+
+/** SQL for the weight of one piece: the database's, else the list above, else NULL. */
+function pieceSql(): string {
+    $cases = '';
+    foreach (FALLBACK_PIECE as $pattern => $grams) {
+        $cases .= "\n                    WHEN ri.ingredient_name ~* '" . str_replace("'", "''", $pattern) . "' THEN $grams";
+    }
+    return "COALESCE(iu.grams_per_piece, CASE$cases\n                END)";
+}
+
+/**
+ * SQL for kcal per 100 g. Many rows have no kcal stored: USDA Foundation foods report energy under
+ * other nutrient numbers and shop products often only in kJ. Then it's worked out from the macros
+ * (4 kcal per g protein and carbs, 9 per g fat), which is how food labels do it.
+ */
+function kcalSql(string $i = 'i'): string {
+    return "COALESCE($i.energy_kcal, CASE WHEN $i.protein_g IS NOT NULL OR $i.carbs_g IS NOT NULL OR $i.fat_g IS NOT NULL
+                THEN 4 * COALESCE($i.protein_g, 0) + 4 * COALESCE($i.carbs_g, 0) + 9 * COALESCE($i.fat_g, 0) END)";
+}
+
+/**
  * SQL for "this ingredient row in grams". Expects the aliases ri (recipe_ingredients) and
  * iu (ingredient_densities). Volumes use the ingredient's density (1 dl flour is ~53 g, not 100 g);
  * without one the row gives NULL and is left out of the totals, rather than weighed as water.
- * Pieces use its weight per piece.
+ * Pieces use its weight per piece; a can is 400 g, a clove of garlic 5 g.
  */
 function ingredientGramsSql(): string {
     $d = densitySql();
+    $piece = pieceSql();
+    $fixed = '';
+    foreach (UNIT_GRAMS as $unit => $grams) {
+        $fixed .= "\n                WHEN '$unit' THEN $grams";
+    }
     return "ri.amount * CASE LOWER(ri.unit)
                 WHEN 'g'    THEN 1
                 WHEN 'kg'   THEN 1000
@@ -61,8 +129,8 @@ function ingredientGramsSql(): string {
                 WHEN 'tbsp' THEN 15    * $d
                 WHEN 'cup'  THEN 240   * $d
                 WHEN 'fl_oz' THEN 29.57 * $d
-                WHEN 'pint' THEN 568   * $d
-                ELSE iu.grams_per_piece      -- pieces / no unit
+                WHEN 'pint' THEN 568   * $d$fixed
+                ELSE $piece      -- pieces, cloves, slices, no unit
             END";
 }
 
@@ -81,8 +149,8 @@ function recipeNutrition(array $recipeIds): array {
         SELECT r.id,
                GREATEST(COALESCE(r.servings, 1), 1) AS servings,
                COUNT(ri.id)                                            AS total,
-               COUNT(g.grams) FILTER (WHERE i.energy_kcal IS NOT NULL) AS matched,
-               SUM(g.grams * i.energy_kcal / 100.0) AS kcal,
+               COUNT(g.grams) FILTER (WHERE k.kcal IS NOT NULL) AS matched,
+               SUM(g.grams * k.kcal / 100.0) AS kcal,
                SUM(g.grams * i.protein_g   / 100.0) AS protein,
                SUM(g.grams * i.fiber_g     / 100.0) AS fiber,
                SUM(g.grams * i.carbs_g     / 100.0) AS carbs,
@@ -92,6 +160,7 @@ function recipeNutrition(array $recipeIds): array {
         LEFT JOIN ingredients i ON i.id = ri.ingredient_id
         LEFT JOIN ingredient_densities iu ON iu.id = ri.ingredient_id
         LEFT JOIN LATERAL (SELECT $grams AS grams) g ON true
+        LEFT JOIN LATERAL (SELECT " . kcalSql() . " AS kcal) k ON true
         WHERE r.id = ANY(CAST(:ids AS int[]))
         GROUP BY r.id
     ");

@@ -88,3 +88,18 @@ def test_page_lines_get_model_sections():
 def test_page_headings_inside_list():
     sections = ingredients_from_page(["For the dough:", "500g flour", "Topping:", "100g sugar"], [])
     assert [(s["title"], len(s["ingredients"])) for s in sections] == [("For the dough", 1), ("Topping", 1)]
+
+
+def test_packs_with_two_measures():
+    # BBC style: "2 x 200g/7oz cans tuna" used to come out as the ingredient "/7oz cans tuna"
+    r = parse_ingredient_line("2 x 200g/7oz cans tuna in spring water, drained")
+    assert (r["amount"], r["unit"], r["ingredient"]) == ("400", "g", "Tuna in spring water")
+    assert "drained" in r["notes"]
+
+
+def test_container_after_weight_is_a_note():
+    r = parse_ingredient_line("198g can sweetcorn, drained")
+    assert (r["amount"], r["unit"], r["ingredient"]) == ("198", "g", "Sweetcorn")
+    assert "198g can" in r["notes"]
+    r = parse_ingredient_line("400g tin of chickpeas")
+    assert (r["amount"], r["unit"], r["ingredient"]) == ("400", "g", "Chickpeas")
