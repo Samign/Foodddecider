@@ -56,9 +56,9 @@ if (preg_match('/\/recipe\/(\d+)/', $requestUri, $matches)) {
         <section class="results" aria-labelledby="count">
         <?php getLibraryBar(); ?>
 
-        <div class="sub-category-buttons"></div>
-        <div class="button-container">
-            <div>
+        <div class="filtering-container">
+            <div class="sub-category-buttons"></div>
+            <div class="filtering">
                 <label class="sort-control" for="sort-select">
                     <span class="material-symbols-outlined">sort</span>
                     <select id="sort-select">

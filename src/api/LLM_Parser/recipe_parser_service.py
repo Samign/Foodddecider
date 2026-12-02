@@ -22,6 +22,11 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 from json_repair import repair_json
 
+try:                                    # loaded as src.api.LLM_Parser.recipe_parser_service (Docker)
+    from .ingredient_parser import repair_model_ingredient, ingredients_from_page
+except ImportError:                     # run directly: python recipe_parser_service.py
+    from ingredient_parser import repair_model_ingredient, ingredients_from_page
+
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -103,7 +108,8 @@ class Recipe(BaseModel):
     course_type: Optional[int] = None
     difficulty: Optional[str] = None
     source_url: Optional[str] = None
-    author: Optional[str] = None
+    site_name: Optional[str] = None      # "BBC Good Food": who published the original
+    author: Optional[str] = None         # who wrote the original recipe
     language: Optional[str] = None
     image_url: Optional[str] = None
 
@@ -233,13 +239,6 @@ def parse_servings(value: Any) -> Optional[int]:
         return None
     match = re.search(r"\d+", str(value))
     return int(match.group(0)) if match else None
-
-
-def build_raw(ing: dict) -> str:
-    """The ingredient line as a person would write it; recipe_helper.php skips rows without one."""
-    main = " ".join(str(p).strip() for p in (ing.get("amount"), ing.get("unit"), ing.get("ingredient")) if p)
-    notes = (ing.get("notes") or "").strip()
-    return f"{main}, {notes}" if notes else main
 
 
 # Words models (and recipe sites) use for meals that aren't our course types
@@ -402,12 +401,34 @@ def jsonld_list(value: Any) -> List[str]:
     return [str(i).strip() for i in items if str(i).strip()]
 
 
+def jsonld_person(value: Any) -> Optional[str]:
+    """schema.org author/publisher: "Jane", {"name": "Jane"} or a list of those -> "Jane, Joe"."""
+    items = value if isinstance(value, list) else [value]
+    names = []
+    for item in items:
+        name = item.get("name") if isinstance(item, dict) else item
+        if isinstance(name, str):
+            name = re.sub(r"\s+", " ", BeautifulSoup(name, "html.parser").get_text(" ")).strip()
+            if name and not name.startswith("http") and name not in names:
+                names.append(name)
+    return ", ".join(names)[:255] or None
+
+
 def jsonld_image(value: Any) -> Optional[str]:
     if isinstance(value, list):
         value = value[0] if value else None
     if isinstance(value, dict):
         value = value.get("url")
     return value if isinstance(value, str) and value.startswith("http") else None
+
+
+def canonical_source(url: str, canonical: Optional[str]) -> str:
+    """The page's canonical link (no tracking parameters) when it is on the same site, else the link given."""
+    if canonical and canonical.startswith("http"):
+        host = lambda u: (urlsplit(u).hostname or "").removeprefix("www.")
+        if host(canonical) == host(url):
+            return canonical
+    return url
 
 
 class RecipeParser:
@@ -433,15 +454,22 @@ class RecipeParser:
             items = []
             for ing in section.get("ingredients") or []:
                 if isinstance(ing, str):
-                    ing = {"ingredient": ing}
+                    ing = {"ingredient": ing, "amount": None, "unit": None}
                 if not isinstance(ing, dict) or not str(ing.get("ingredient") or "").strip():
                     continue
-                ing = {k: (str(v).strip() if v is not None else None) for k, v in ing.items()
-                       if k in ("ingredient", "amount", "unit", "notes")}
-                ing["raw"] = build_raw(ing)
-                items.append(ing)
+                ing = {k: (str(v).strip() if v is not None and str(v).strip().lower() not in ("", "null", "none") else None)
+                       for k, v in ing.items() if k in ("ingredient", "amount", "unit", "notes")}
+                items.append(repair_model_ingredient(ing))     # "300" + "g/10½oz" -> 300 g
             if items:
                 clean_ing.append({"title": section.get("title") or None, "ingredients": items})
+        # The page's own ingredient lines are exact; the model only adds the section titles.
+        # (The model copies amounts/units wrong on lines like "300g/10½oz pasta shells".)
+        ld_lines = ld.get("recipeIngredient") or ld.get("ingredients") if ld else None
+        if isinstance(ld_lines, str):
+            ld_lines = [ld_lines]
+        from_page = ingredients_from_page(ld_lines, clean_ing) if isinstance(ld_lines, list) else []
+        if from_page:
+            clean_ing = from_page
         data["ingredient_sections"] = clean_ing
 
         step_sections = data.get("step_sections")
@@ -483,6 +511,11 @@ class RecipeParser:
             data["description"] = BeautifulSoup(str(ld["description"]), "html.parser").get_text(" ").strip()
         if not data.get("title") and ld.get("name"):
             data["title"] = ld["name"]
+        if ld.get("name"):                                 # the page's title is exact, the model may shorten it
+            data["title"] = BeautifulSoup(str(ld["name"]), "html.parser").get_text(" ").strip()
+        # Where the recipe comes from: never invented by the model, only read from the page
+        data["author"] = page.get("author")
+        data["site_name"] = page.get("site_name")
         return data
 
     async def load_db_context(self) -> dict:
@@ -562,6 +595,10 @@ class RecipeParser:
         - If the ingredient has no unit (e.g. "2 eggs", "3 garlic cloves"): amount = "2", unit = null
         - If you can see a number but no unit: amount = the number, unit = null. Do NOT invent a unit.
         - Fractions like "½" → amount = "0.5", or keep as "1/2" — be consistent.
+        - Two measurements for one ingredient ("300g/10½oz pasta", "1 cup (240ml) milk"): keep ONLY the
+          metric one: amount = "300", unit = "g". Never put the second measurement in unit or ingredient.
+        - Packs ("2 x 145g cans tuna"): amount = "290", unit = "g", notes = "2 x 145g cans".
+        - "ingredient" is the food name only, never a number or unit ("Pasta shells", not "10½oz pasta shells").
 
         UNIT NORMALIZATION (always normalize to these):
         | Source text                        | Normalize to |
@@ -576,7 +613,7 @@ class RecipeParser:
         | ounce, oz                          | oz           |
         | pound, lb                          | lb           |
         | cup, cups                          | cup          |
-        | fluid ounce, fl oz                 | fl oz        |
+        | fluid ounce, fl oz                 | fl_oz        |
         | pieces, st, stk, pcs (Swedish/DE)  | null unit, number in amount |
 
         FIELD RULES:
@@ -839,6 +876,10 @@ class RecipeParser:
             content = tag.get("content", "")
             if name and content:
                 meta[name] = content
+        link = soup.find("link", rel="canonical")
+        canonical = (link.get("href") if link else None) or meta.get("og:url")
+        if ld and not jsonld_person(ld.get("author")) and meta.get("author"):
+            ld["author"] = meta["author"]
 
         # Build a clean header the model can easily read
         meta_block = ""
@@ -865,6 +906,9 @@ class RecipeParser:
             "text": f"{meta_block}\nPAGE TEXT:\n{body_text}"[:Config.PAGE_TEXT_CHARS + 4000],
             "jsonld": ld,
             "image": (jsonld_image(ld.get("image")) if ld else None) or meta.get("og:image"),
+            "author": jsonld_person(ld.get("author")) if ld else None,
+            "site_name": (meta.get("og:site_name") or (jsonld_person(ld.get("publisher")) if ld else None)),
+            "canonical": canonical,
             "site_tags": list({slugify(t): t for t in reversed(site_tags) if slugify(t)}.values())[::-1][:15],
         }
 
@@ -896,7 +940,7 @@ class RecipeParser:
                 recipe_data = recipe_data[0] if recipe_data else {}
 
             recipe_data = self.sanitize_recipe(recipe_data, page, db)
-            recipe_data["source_url"] = url
+            recipe_data["source_url"] = canonical_source(url, page.get("canonical"))
 
             if not recipe_data["ingredient_sections"] or not recipe_data["step_sections"]:
                 raise ValueError("no ingredients or steps found on the page")

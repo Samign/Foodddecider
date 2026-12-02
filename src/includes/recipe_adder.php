@@ -13,21 +13,22 @@ function addRecipe($recipeData) {
 
         $stmt = $db->prepare("
             INSERT INTO recipes 
-            (title, owner_id, description, link, is_public, course_types, prep_time_minutes, cook_time_minutes, image_base, servings, source_id, forked_from_recipe_id) 
-            values(:title, :owner_id, :description, :link, :is_public, :course_types, :prep_time, :cook_time, :image_base, :servings, :source_id, :forked_from_recipe_id)
+            (title, owner_id, description, link, is_public, course_types, prep_time_minutes, cook_time_minutes, image_base, servings, source_id, forked_from_recipe_id, original_author, imported_at) 
+            values(:title, :owner_id, :description, :link, :is_public, :course_types, :prep_time, :cook_time, :image_base, :servings, :source_id, :forked_from_recipe_id, :original_author, :imported_at)
             RETURNING id
         ");
 
-        $source_key = extractSourceKey($recipeData['link'] ?? '');
+        $source_id = findOrCreateSource($db, $recipeData['link'] ?? null, $recipeData['source_name'] ?? null);
 
-        $source_stmt = $db->prepare("SELECT id FROM sources WHERE slug = :slug");
-        $source_stmt->execute([':slug' => $source_key]);
-        $source_id = $source_stmt->fetchColumn();
-
-        if ($source_id === false || $source_id === null) {
-            $insert_source_stmt = $db->prepare("INSERT INTO sources (slug, display_name) VALUES (:slug, :display_name) RETURNING id");
-            $insert_source_stmt->execute([':slug' => $source_key, ':display_name' => ucfirst($source_key)]);
-            $source_id = $insert_source_stmt->fetchColumn();
+        // A fork keeps the credit of the recipe it was copied from
+        $originalAuthor = $recipeData['original_author'] ?? null;
+        if ($originalAuthor === null && !empty($recipeData['forked_from_recipe_id'])) {
+            $parent = $db->prepare("SELECT original_author, link FROM recipes WHERE id = :id");
+            $parent->execute([':id' => $recipeData['forked_from_recipe_id']]);
+            $p = $parent->fetch(PDO::FETCH_ASSOC);
+            if ($p && $p['original_author'] && ($p['link'] ?? '') === ($recipeData['link'] ?? '')) {
+                $originalAuthor = $p['original_author'];
+            }
         }
 
         $stmt->execute([
@@ -42,7 +43,9 @@ function addRecipe($recipeData) {
             ':image_base' => $recipeData['picture'] ?? null,
             ':source_id' => $source_id,
             ':servings' => $recipeData['servings'] ?? null,
-            ':forked_from_recipe_id' => $recipeData['forked_from_recipe_id'] ?? null
+            ':forked_from_recipe_id' => $recipeData['forked_from_recipe_id'] ?? null,
+            ':original_author' => $originalAuthor !== null ? mb_substr(trim($originalAuthor), 0, 255) : null,
+            ':imported_at' => !empty($recipeData['imported']) ? date('c') : null,
         ]);
 
         $recipeId = $stmt->fetchColumn();

@@ -31,6 +31,10 @@ function getRecipe($id): ?array {
             r.image_base,
             r.servings,
             r.fork_count,
+            r.original_author,
+            r.imported_at,
+            r.edited_at,
+            src.display_name AS source_name,
             -- Forked from: only when the original still exists and this viewer may see it
             parent.id       AS forked_from_id,
             parent.title    AS forked_from_title,
@@ -55,6 +59,8 @@ function getRecipe($id): ?array {
  
         LEFT JOIN users u
             ON r.owner_id = u.id
+        LEFT JOIN sources src
+            ON src.id = r.source_id
         LEFT JOIN recipes parent
             ON parent.id = r.forked_from_recipe_id
            AND (parent.is_public = '1' OR parent.owner_id = :user)
@@ -85,11 +91,13 @@ function getRecipe($id): ?array {
                     'amount', ri.amount,
                     'unit', ri.unit,
                     'size', ri.size,
-                    'section_id', ri.section_id
+                    'section_id', ri.section_id,
+                    'grams_per_ml', dens.grams_per_ml          -- lets the view switch dl <-> g
                 )
                 ORDER BY ri.position NULLS LAST, ri.id
             ) AS recipe_ingredients
             FROM recipe_ingredients ri
+            LEFT JOIN ingredient_densities dens ON dens.id = ri.ingredient_id
             WHERE ri.recipe_id = r.id
         ) ingredients ON true
 

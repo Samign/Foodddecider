@@ -66,6 +66,7 @@ function importIngredientSections(array $sections): array {
 
             $items[] = [
                 'raw'        => $raw,
+                'notes'      => $ing['notes'] ?? null,
                 'amount'     => $ing['amount'] ?? null,
                 'unit'       => $ing['unit'] ?? null,
                 'size'       => null,
@@ -94,10 +95,19 @@ if (!$result['ok']) {
 
 $recipe = $result['data']['recipe'];
 
+// The page's canonical address (no tracking parameters), when the parser found one on the same site
+$sourceUrl = (string)($recipe['source_url'] ?? '');
+if (!filter_var($sourceUrl, FILTER_VALIDATE_URL) || !preg_match('~^https?://~i', $sourceUrl)) {
+    $sourceUrl = $targetUrl;
+}
+
 $recipeId = addRecipe([
     'name'                => $recipe['title'] ?? 'Untitled Recipe',
     'description'         => $recipe['description'] ?? null,
-    'link'                => $targetUrl,
+    'link'                => $sourceUrl,
+    'source_name'         => $recipe['site_name'] ?? null,     // "BBC Good Food"
+    'original_author'     => $recipe['author'] ?? null,        // who wrote the original
+    'imported'            => true,
     'public'              => '1',
     'course'              => $recipe['course_type'] ?? 4,
     'prep'                => wholeNumberOrNull($recipe['prep_time'] ?? null),   // null when the page only gives a total

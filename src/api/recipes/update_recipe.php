@@ -66,7 +66,8 @@ try {
             prep_time_minutes    = :prep_time,
             cook_time_minutes    = :cook_time,
             servings             = :servings,
-            source_id            = :source_id
+            source_id            = :source_id,
+            edited_at            = NOW()
             $imageClause
         WHERE id = :recipe_id
     ");
@@ -80,7 +81,7 @@ try {
         ':prep_time'    => $input['prep'],
         ':cook_time'    => $input['cook'],
         ':servings'     => $input['servings'],
-        ':source_id'    => $input['source_id'] ?? null,
+        ':source_id'    => findOrCreateSource($db, $input['link']),   // was always null: editing lost the source
         ':recipe_id'    => $recipe_id,
     ];
     if ($recipePicture !== null) {

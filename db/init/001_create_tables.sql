@@ -50,7 +50,10 @@ CREATE TABLE IF NOT EXISTS recipes (
     source_id           INT REFERENCES sources(id),
     title               VARCHAR(255) NOT NULL,
     description         TEXT,
-    link                TEXT,
+    link                TEXT,           -- the original recipe, for imported and copied recipes
+    original_author     VARCHAR(255),   -- who wrote the original ("Barney Desmazery")
+    imported_at         TIMESTAMPTZ,    -- set when the importer created it
+    edited_at           TIMESTAMPTZ,    -- last time the owner saved changes ("adapted")
     ingredients         TEXT,           -- raw text, used for search_vector only
     is_public           BOOLEAN,
     course_types        INT NOT NULL REFERENCES course_types(id),

@@ -14,7 +14,7 @@ export async function handleEdit(recipeId) {
 }
 
 const ingredientText = i =>
-    [i.amount, i.unit, i.size, i.name]
+    [i.amount, i.unit ? i.unit.replace('_', ' ') : i.unit, i.size, i.name]
         .filter(part => part !== null && part !== undefined && part !== '')
         .join(' ');
 

@@ -7,23 +7,61 @@
 require_once __DIR__ . '/db.php';
 
 /**
+ * Grams per ml for common pantry items, for ingredients the database has no density for.
+ * Keep in step with FALLBACK_DENSITY in assets/measure.js (the unit switch uses the same values).
+ * Checked in order: the specific names come before the general ones ("brown sugar" before "sugar").
+ */
+const FALLBACK_DENSITY = [
+    'powdered sugar|icing sugar|florsocker'                      => 0.5,
+    'brown sugar|farinsocker|muscovado'                          => 0.83,
+    'sugar|socker'                                               => 0.85,
+    'flour|mjöl'                                                 => 0.53,
+    'cocoa|kakao'                                                => 0.42,
+    'oats|havregryn'                                             => 0.41,
+    '\\mrice\\M|\\mris\\M'                                    => 0.85,
+    'honey|honung|syrup|sirap'                                   => 1.4,
+    'butter|smör'                                                => 0.91,
+    '\\moil\\M|olja'                                             => 0.92,
+    'cream|grädde|crème fraîche|creme fraiche'                   => 1.0,
+    'milk|mjölk|yogh?urt|filmjölk'                               => 1.03,
+    'water|vatten|stock|buljong|broth'                           => 1.0,
+    '\\msalt\\M'                                                 => 1.2,
+    'grated cheese|parmesan|riven ost'                           => 0.4,
+];
+
+/** SQL for the ingredient's g/ml: the database's, else the list above, else NULL (not counted). */
+function densitySql(): string {
+    $cases = '';
+    foreach (FALLBACK_DENSITY as $pattern => $density) {
+        $cases .= "\n                    WHEN ri.ingredient_name ~* '" . str_replace("'", "''", $pattern) . "' THEN $density";
+    }
+    return "COALESCE(iu.grams_per_ml, CASE$cases\n                END)";
+}
+
+/**
  * SQL for "this ingredient row in grams". Expects the aliases ri (recipe_ingredients) and
- * iu (ingredient_densities). Volumes use the ingredient's density; pieces use its weight per piece.
+ * iu (ingredient_densities). Volumes use the ingredient's density (1 dl flour is ~53 g, not 100 g);
+ * without one the row gives NULL and is left out of the totals, rather than weighed as water.
+ * Pieces use its weight per piece.
  */
 function ingredientGramsSql(): string {
+    $d = densitySql();
     return "ri.amount * CASE LOWER(ri.unit)
                 WHEN 'g'    THEN 1
                 WHEN 'kg'   THEN 1000
                 WHEN 'mg'   THEN 0.001
                 WHEN 'oz'   THEN 28.35
                 WHEN 'lb'   THEN 453.6
-                WHEN 'ml'   THEN COALESCE(iu.grams_per_ml, 1)
-                WHEN 'cl'   THEN 10   * COALESCE(iu.grams_per_ml, 1)
-                WHEN 'dl'   THEN 100  * COALESCE(iu.grams_per_ml, 1)
-                WHEN 'l'    THEN 1000 * COALESCE(iu.grams_per_ml, 1)
-                WHEN 'tsp'  THEN 5    * COALESCE(iu.grams_per_ml, 1)
-                WHEN 'tbsp' THEN 15   * COALESCE(iu.grams_per_ml, 1)
-                WHEN 'cup'  THEN 240  * COALESCE(iu.grams_per_ml, 1)
+                WHEN 'ml'   THEN 1     * $d
+                WHEN 'cl'   THEN 10    * $d
+                WHEN 'dl'   THEN 100   * $d
+                WHEN 'l'    THEN 1000  * $d
+                WHEN 'krm'  THEN 1     * $d
+                WHEN 'tsp'  THEN 5     * $d
+                WHEN 'tbsp' THEN 15    * $d
+                WHEN 'cup'  THEN 240   * $d
+                WHEN 'fl_oz' THEN 29.57 * $d
+                WHEN 'pint' THEN 568   * $d
                 ELSE iu.grams_per_piece      -- pieces / no unit
             END";
 }

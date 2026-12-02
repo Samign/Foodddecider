@@ -300,6 +300,7 @@ function getExpandedModal()
                     <div class="recipe-owner"></div>
                     <h2 class="recipe-title" id="recipe-view-title"></h2>
                     <p class="recipe-forked-from" hidden></p>
+                    <p class="recipe-source" hidden></p>
                     <div class="recipe-description"></div>
                     <div class="rv-stats">
                         <span class="course"><span class="course-type"></span></span>
@@ -318,6 +319,17 @@ function getExpandedModal()
                         <h3>Ingredients</h3>
                         <button type="button" class="add-all-button">Add to list</button>
                     </div>
+                    <!-- Servings and measures: assets/recipe-modal.js + assets/measure.js -->
+                    <div class="rv-scale">
+                        <div class="rv-servings" role="group" aria-label="Servings">
+                            <button type="button" class="rv-servings-btn" data-step="-1" aria-label="Fewer servings">
+                                <span class="material-symbols-outlined" aria-hidden="true">remove</span></button>
+                            <span class="rv-servings-value" aria-live="polite"></span>
+                            <button type="button" class="rv-servings-btn" data-step="1" aria-label="More servings">
+                                <span class="material-symbols-outlined" aria-hidden="true">add</span></button>
+                        </div>
+                        <div class="rv-units" role="group" aria-label="Show measures as"></div>
+                    </div>
                     <p class="rv-hint">Tap an ingredient to tick it off while you cook.</p>
                     <div class="ingredient-list"></div>
                     <div class="macros">
@@ -327,6 +339,7 @@ function getExpandedModal()
                 </aside>
                 <div class="rv-steps">
                     <h3>Steps</h3>
+                    <p class="rv-steps-note" hidden></p>
                     <div class="steps"></div>
                 </div>
             </div>

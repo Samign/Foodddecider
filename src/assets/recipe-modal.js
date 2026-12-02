@@ -9,6 +9,7 @@ import { toast } from './toast.js';
 import { confirmDialog } from './dialog.js';
 import { forkRecipe } from './fork-recipe.js';
 import { api, requireLogin, copyText, bumpCount, plural } from './ui.js';
+import { MEASURE_MODES, formatMeasure } from './measure.js';
 
 // Only real web links become clickable: a saved "javascript:..." link would run on click
 function safeHttpUrl(value) {
@@ -22,6 +23,19 @@ function safeHttpUrl(value) {
 
 let overlay, expandedModal, expanded = false;
 let current = null;          // the recipe on screen
+let coverageNow = null;      // which ingredients the nutrition could count (for the "?" badges)
+
+// How the ingredient list is shown: servings (scales every amount) and which measures
+const MAX_SERVINGS = 99;
+const MODE_KEY = 'fd-measure-mode';
+const view = { servings: 1, base: 1, knownServings: false, mode: loadMode() };
+
+function loadMode() {
+    try {
+        const saved = localStorage.getItem(MODE_KEY);
+        return MEASURE_MODES.some(m => m.id === saved) ? saved : 'original';
+    } catch { return 'original'; }
+}
 let openToken = 0;           // ignore slow answers for a recipe the user already left
 
 const dialogOpen = () => Boolean(document.querySelector('dialog[open]'));
@@ -68,6 +82,8 @@ export function init() {
         if (target.classList.contains('rv-save'))       return handleSave(id);
         if (target.classList.contains('rv-share'))      return shareRecipe(current);
         if (target.classList.contains('rv-plan'))       return planRecipe(current);
+        if (target.classList.contains('rv-servings-btn')) return setServings(view.servings + Number(target.dataset.step));
+        if (target.dataset.measure)                     return setMode(target.dataset.measure);
         if (target.id === 'fork-recipe-button') {
             if (await requireLogin('fork recipes and make your own version')) forkRecipe(id);
             return;
@@ -138,7 +154,7 @@ function renderMacroWheel(macrosContainer, ingredientMacrosJson, servings = 1) {
     const included = [];
     const skipped  = [];
 
-    const VOLUME_TO_ML = { 'ml': 1, 'l': 1000, 'dl': 100, 'tsp': 4.92, 'tbsp': 14.79, 'cup': 240, 'fl_oz': 29.57 };
+    const VOLUME_TO_ML = { 'ml': 1, 'cl': 10, 'l': 1000, 'dl': 100, 'krm': 1, 'tsp': 4.92, 'tbsp': 14.79, 'cup': 240, 'fl_oz': 29.57, 'pint': 568 };
     const WEIGHT_TO_G = { 'g': 1, 'kg': 1000, 'mg': 0.001, 'oz': 28.3495, 'lb': 453.592 };
     const COUNT_UNITS = ['piece', 'pcs', 'slice', 'clove', 'pinch', 'handful'];
 
@@ -266,12 +282,16 @@ function renderIngredients(ingredientsEl, recipeIngredients, recipeSections, cov
     }
 
     const groups = groupBySection(ingredients, parseJson(recipeSections));
+    const factor = view.servings / view.base;
 
     ingredientsEl.innerHTML = renderGrouped(groups, ingredient => {
-        const amount = ingredient.amount != null ? formatAmount(ingredient.amount) + ' ' : '';
-        const unit   = ingredient.unit ? ingredient.unit + ' ' : '';
-        const size   = ingredient.size ? ingredient.size + ' ' : '';
-        const name   = ingredient.name;   // raw name for the coverage lookup
+        const measure = formatMeasure(ingredient, factor, view.mode);
+        const size    = ingredient.size ? ingredient.size + ' ' : '';
+        const name    = ingredient.name;   // raw name for the coverage lookup
+        const amount  = measure.text
+            ? `<span class="ingredient-amount${measure.converted ? ' approx' : ''}"${measure.converted
+                ? ' title="Converted with the ingredient\'s typical density, so roughly"' : ''}>${escapeHtml(measure.text)}</span> `
+            : '';
 
         let badge = '';
         if (coverage?.skipped.has(name)) {
@@ -282,7 +302,7 @@ function renderIngredients(ingredientsEl, recipeIngredients, recipeSections, cov
 
         return `<div class="ingredient-item" role="button" tabindex="0" aria-pressed="false">
             <span class="material-symbols-outlined ingredient-checkbox" aria-hidden="true">circle</span>
-            <p>${escapeHtml(amount)}${escapeHtml(unit)}${escapeHtml(size)}${escapeHtml(name)}</p>
+            <p>${amount}${escapeHtml(size)}${escapeHtml(name)}</p>
             ${badge}
             <button type="button" class="ingredient-add-button" title="Add to shopping list" aria-label="Add ${escapeHtml(name)} to shopping list">
                 <span class="material-symbols-outlined">add</span>
@@ -291,10 +311,73 @@ function renderIngredients(ingredientsEl, recipeIngredients, recipeSections, cov
     });
 }
 
-// 0.5 -> "0.5", 2 -> "2", 0.333333 -> "0.33"
-function formatAmount(value) {
-    const n = Number(value);
-    return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : String(value);
+// ── Servings and measures ────────────────────────────────────────────────────
+
+/** A new recipe on screen: start at its own servings, keep the measures the user chose last time */
+function resetScale(recipe) {
+    const servings = Number(recipe.servings) || 0;
+    view.knownServings = servings > 0;
+    view.base = servings > 0 ? servings : 1;
+    view.servings = view.base;
+    renderScaleControls();
+}
+
+function setServings(value) {
+    const next = Math.min(MAX_SERVINGS, Math.max(1, Math.round(value)));
+    if (next === view.servings || !current) return;
+    view.servings = next;
+    rerenderIngredients();
+}
+
+function setMode(mode) {
+    if (!MEASURE_MODES.some(m => m.id === mode) || mode === view.mode || !current) return;
+    view.mode = mode;
+    try { localStorage.setItem(MODE_KEY, mode); } catch { /* private mode: just this visit */ }
+    rerenderIngredients();
+}
+
+/** Re-draw the list for new servings/measures, keeping what the cook already ticked off */
+function rerenderIngredients() {
+    const list = expandedModal.querySelector('.ingredient-list');
+    const ticked = [...list.querySelectorAll('.ingredient-item')].map(item => item.getAttribute('aria-pressed') === 'true');
+    renderIngredients(list, current.recipe_ingredients, current.recipe_ingredient_sections, coverageNow);
+    list.querySelectorAll('.ingredient-item').forEach((item, i) => { if (ticked[i]) toggleIngredient(item); });
+    renderScaleControls();
+}
+
+function renderScaleControls() {
+    const q = sel => expandedModal.querySelector(sel);
+    const scaled = view.servings !== view.base;
+    const label = view.knownServings ? plural(view.servings, 'serving') : `${view.servings}× batch`;
+
+    const value = q('.rv-servings-value');
+    if (value) value.textContent = label;
+    q('.rv-servings-btn[data-step="-1"]')?.toggleAttribute('disabled', view.servings <= 1);
+    q('.rv-servings-btn[data-step="1"]')?.toggleAttribute('disabled', view.servings >= MAX_SERVINGS);
+
+    const units = q('.rv-units');
+    if (units && !units.children.length) {
+        units.innerHTML = MEASURE_MODES.map(m =>
+            `<button type="button" data-measure="${m.id}">${escapeHtml(m.label)}</button>`).join('');
+    }
+    units?.querySelectorAll('[data-measure]').forEach(b => {
+        const on = b.dataset.measure === view.mode;
+        b.setAttribute('aria-pressed', String(on));
+        b.classList.toggle('selected', on);
+    });
+
+    // The header's "Serves" box follows the stepper
+    const serves = q('.rv-serves-value');
+    if (serves) serves.textContent = String(view.servings);
+
+    // Amounts written inside the steps text can't be scaled: say so
+    const note = q('.rv-steps-note');
+    if (note) {
+        note.hidden = !scaled;
+        note.textContent = scaled
+            ? `Ingredients are scaled to ${label}. Amounts mentioned in the steps are still for ${view.knownServings ? plural(view.base, 'serving') : 'the original batch'}.`
+            : '';
+    }
 }
 
 function renderGrouped(groups, renderItem) {
@@ -334,8 +417,14 @@ function renderHeader(recipe) {
         <a class="recipe-userinfo" href="/user/${encodeURIComponent(recipe.owner_username)}">
             <img class="owner-profile-pic" src="${avatarUrl(recipe.owner_username, recipe.owner_image)}"
                  data-fallback="${avatarUrl(recipe.owner_username, recipe.owner_image, '')}" alt="">
-            <span>by <strong class="recipe-owner-username">${escapeHtml(recipe.owner_username)}</strong></span>
+            <span>${ownerVerb(recipe)} <strong class="recipe-owner-username">${escapeHtml(recipe.owner_username)}</strong></span>
         </a>`;
+
+    // Where the recipe comes from: the site, who wrote it, a link to the original
+    const source = q('.recipe-source');
+    const sourceHtml = sourceLine(recipe);
+    source.hidden = !sourceHtml;
+    source.innerHTML = sourceHtml;
 
     q('.recipe-title').textContent = recipe.title;
     q('.recipe-description').textContent = recipe.description || '';
@@ -364,7 +453,7 @@ function renderHeader(recipe) {
     q('.recipe-time').innerHTML = `
         ${hasPrep ? `<div class="recipe-time-section"><h5>Prep</h5><span>${formatMinutes(recipe.prep_time_minutes)}</span></div>` : ''}
         <div class="recipe-time-section"><h5>${hasPrep ? 'Total' : 'Time'}</h5><span>${formatMinutes(recipe.total_time_minutes)}</span></div>
-        ${servings ? `<div class="recipe-time-section"><h5>Serves</h5><span>${servings}</span></div>` : ''}`;
+        ${servings ? `<div class="recipe-time-section"><h5>Serves</h5><span class="rv-serves-value">${view.servings}</span></div>` : ''}`;
 
     q('.recipe-tags').innerHTML = parseJson(recipe.recipe_tags).map(t =>
         `<a href="/results?q=${encodeURIComponent(t.name)}" class="pill">${escapeHtml(t.name)}</a>`).join('');
@@ -383,6 +472,38 @@ function renderHeader(recipe) {
            <button type="button" class="btn" id="fork-recipe-button"><span class="material-symbols-outlined" aria-hidden="true">call_split</span>Fork</button>
            ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer nofollow" class="btn">
                <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>Original</a>` : ''}`;
+}
+
+// An imported recipe is someone else's: its owner archived it (and maybe changed it), they didn't write it
+function ownerVerb(recipe) {
+    if (!recipe.imported_at) return 'by';
+    return wasAdapted(recipe) ? 'Archived and adapted by' : 'Archived by';
+}
+
+// Saved changes after the import (the import itself is not an edit)
+function wasAdapted(recipe) {
+    if (!recipe.edited_at) return false;
+    if (!recipe.imported_at) return true;
+    return new Date(recipe.edited_at) - new Date(recipe.imported_at) > 60 * 1000;
+}
+
+function hostName(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
+function sourceLine(recipe) {
+    const link = safeHttpUrl(recipe.link);
+    if (!link && !recipe.original_author) return '';
+    const site = recipe.source_name || hostName(link);
+    const siteHtml = link
+        ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer nofollow" class="recipe-source-link">${escapeHtml(site || 'original')}<span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></a>`
+        : '';
+    const author = recipe.original_author ? `by ${escapeHtml(recipe.original_author)}` : '';
+    const adapted = recipe.imported_at && wasAdapted(recipe)
+        ? `<span class="recipe-source-adapted" title="${escapeHtml(recipe.owner_username)} changed this recipe after saving it">adapted</span>`
+        : '';
+    return `<span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
+        <span>Original recipe${siteHtml ? ' from ' + siteHtml : ''}${author ? (siteHtml ? ', ' : ' ') + author : ''}</span>${adapted}`;
 }
 
 function saveButtonHtml(saved) {
@@ -415,8 +536,9 @@ export async function expandRecipe(recipeId) {
     current = recipe;
     document.title = `${recipe.title} - FoodDecider`;
 
+    resetScale(recipe);
     expandedModal.querySelector('.macros').hidden = false;
-    const coverage = renderMacroWheel(expandedModal.querySelector('.macro-list'), recipe.ingredient_macros, recipe.servings);
+    const coverage = coverageNow = renderMacroWheel(expandedModal.querySelector('.macro-list'), recipe.ingredient_macros, recipe.servings);
     renderIngredients(expandedModal.querySelector('.ingredient-list'), recipe.recipe_ingredients, recipe.recipe_ingredient_sections, coverage);
     renderSteps(expandedModal.querySelector('.steps'), recipe);
     renderHeader(recipe);

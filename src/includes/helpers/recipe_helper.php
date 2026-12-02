@@ -14,6 +14,29 @@ function extractSourceKey(string $url): ?string {
         : '';
 }
 
+/**
+ * The sources row for a recipe link ("bbcgoodfood.com"), created when new. null when there is no link.
+ * $displayName is the site's own name ("BBC Good Food") when the importer read it from the page;
+ * it replaces the guessed name ("Bbcgoodfood.com") but never a name someone already set.
+ */
+function findOrCreateSource(PDO $db, ?string $link, ?string $displayName = null): ?int {
+    $slug = extractSourceKey($link ?? '');
+    if ($slug === '' || $slug === null) return null;
+
+    $guess = ucfirst($slug);
+    $name  = trim((string)$displayName) !== '' ? mb_substr(trim($displayName), 0, 255) : $guess;
+
+    $stmt = $db->prepare("
+        INSERT INTO sources (slug, display_name) VALUES (:slug, :name)
+        ON CONFLICT (slug) DO UPDATE
+            SET display_name = CASE WHEN sources.display_name = :guess THEN EXCLUDED.display_name
+                                    ELSE sources.display_name END
+        RETURNING id
+    ");
+    $stmt->execute([':slug' => $slug, ':name' => $name, ':guess' => $guess]);
+    return (int)$stmt->fetchColumn();
+}
+
 /** "" or junk -> null, otherwise a whole number (never negative). Used for minutes and servings. */
 function wholeNumberOrNull($value): ?int {
     if ($value === null || trim((string)$value) === '' || !is_numeric($value)) return null;
@@ -263,9 +286,16 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                     $isSoft = !empty($ingredient['soft']) ? '1' : '0';
                 }
  
-                $match          = match_ingredient($db, $name);
+                // Match on the food itself: "mature cheddar, coarsely grated" -> "mature cheddar"
+                $match          = match_ingredient($db, trim(preg_replace('/[,(].*$/u', '', $name)) ?: $name);
                 $ingredientId   = $match ? $match['id'] : null;
-                $ingredientName = $match ? $match['name'] : $name;
+                // Show the recipe's own words ("Mature cheddar"), not the database's name ("Cheese, cheddar");
+                // the match is only the link to nutrition data
+                $ingredientName = mb_substr(trim($name), 0, 255);
+                $notes          = trim((string)($ingredient['notes'] ?? ''));
+                if (!is_string($ingredient) && $notes !== '') {
+                    $ingredientName = mb_substr($ingredientName . ', ' . $notes, 0, 255);
+                }
  
                 $ingStmt->execute([
                     ':recipe_id'       => $recipeId,
@@ -280,7 +310,8 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                     ':is_soft'         => $isSoft,
                 ]);
  
-                if ($ingredientId && $ingredientName && $ingredientName !== normalizeName($name)) {
+                $matchedOn = trim(preg_replace('/[,(].*$/u', '', $name)) ?: $name;
+                if ($ingredientId && $match['name'] && normalizeName($match['name']) !== normalizeName($matchedOn)) {
                     $aliasStmt = $db->prepare("
                         INSERT INTO ingredient_aliases (ingredient_id, alias)
                         VALUES (:ingredient_id, :alias)
@@ -288,7 +319,7 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                     ");
                     $aliasStmt->execute([
                         ':ingredient_id' => $ingredientId,
-                        ':alias'         => normalizeName($name),
+                        ':alias'         => normalizeName($matchedOn),
                     ]);
                 }
             }
