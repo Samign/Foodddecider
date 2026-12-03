@@ -1,17 +1,19 @@
 <?php
+// "Continue with Google": off to Google's account picker. ?return=/recipe/12 brings them back there afterwards.
 
-$clientId = GOOGLE_CLIENT_ID;
-$redirectUri = '*/auth/google_callback.php';
+require_once __DIR__ . '/../includes/session.php';
+require_once __DIR__ . '/../includes/google_auth.php';
 
-$params = [
-    'client_id' => $clientId,
-    'redirect_uri' => $redirectUri,
-    'response_type' => 'code',
-    'scope' => 'openid email profile',
-    'prompt' => 'select_account'
-];
+if (!googleConfigured()) {
+    http_response_code(503);
+    exit('Google sign-in is not set up on this site yet.');
+}
 
-header('Location: https://accounts.goggle.com/o/oauth2/v2/auth?' . http_build_query($params));
+if (isset($_SESSION['user_id'])) {                  // already logged in
+    header('Location: ' . safeReturnPath($_GET['return'] ?? '/'));
+    exit;
+}
+
+header('Cache-Control: no-store');
+header('Location: ' . googleStartUrl($_GET['return'] ?? '/'));
 exit;
-
-?>

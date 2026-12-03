@@ -29,6 +29,7 @@ if (!$user) {
     <?php getHeadAssets(); ?>
 
     <title><?= $user ? htmlspecialchars($user['username']) . ' on FoodDecider' : 'Profile not found - FoodDecider' ?></title>
+    <?php if ($user) userLinkPreview($user); ?>
 
 </head>
 <body>

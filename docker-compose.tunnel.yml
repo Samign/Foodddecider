@@ -1,0 +1,31 @@
+# Alternative to docker-compose.prod.yml for a computer at home (e.g. the one with the GPU):
+# a Cloudflare Tunnel. No ports to open on your router, no fixed IP needed, HTTPS done by Cloudflare.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
+#
+# In the Cloudflare dashboard (Zero Trust > Networks > Tunnels) create a tunnel, add a public
+# hostname (your domain) with service  http://nginx:80 , and put the tunnel token in .env as
+# CLOUDFLARE_TUNNEL_TOKEN. See DEPLOY.md.
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2024.12.2
+    container_name: recipe_tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      - nginx
+
+  nginx:
+    ports: !reset []      # only the tunnel talks to nginx
+
+  php:
+    restart: unless-stopped
+
+  ollama:
+    restart: unless-stopped   # imports keep working after the server reboots
+
+  db:
+    restart: unless-stopped

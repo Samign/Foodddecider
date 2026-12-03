@@ -1,90 +1,66 @@
 <?php
+// Google sends people back here after they picked an account (see includes/google_auth.php).
 
-require __DIR__ . '/../includes/session.php';
+require_once __DIR__ . '/../includes/session.php';
+require_once __DIR__ . '/../includes/google_auth.php';
 
-$response = file_get_contents('https://oauth2.googleapis.com/token', false, stream_context_create([
-'http' => [
-    'method' => 'POST',
-    'header' => 'content-type: application/x-www-form-urlencoded',
-    'content' => http_build_query([
-    'code' => $_GET['code'],
-    'client_id' => GOOGLE_CLIENT_ID,
-    'client_secret' => GOOGLE_CLIENT_SECRET,
-    'redirect_uri' => GOOGLE_REDIRECT_URI,
-    'grant_type' => 'authorization_code'
-    ])
-]
-]));
+header('Cache-Control: no-store');
 
-$data = json_decode($response, true);
-$idToken = $data['id_token'];
-
-$parts = explode('.', $idToken);
-$payload = json_decode(base64_decode($parts[1]), true);
-
-$googleId = $payload['sub'];
-$email = $payload['email'];
-
-$db->beginTransaction();
-
-$stmt = $db->prepare("SELECT user_id FROM auth_providers 
-WHERE provider = 'google' AND provider_user_id = :gid
-");
-
-$stmt->execute([':gid' => $googleId]);
-$row = $stmt->fetch();
-
-if ($row) {
-    $userId = $row['user_id'];
-} else {
-    $stmt = $db->prepare("SELECT id FROM users WHERE email = :email");
-    $stmt->execute([':email' => $email]);
-    $user = $stmt->fetch();
-
-    if($user) {
-        $userId = $user['id'];
-    } else {
-        $userId = uuid_create(UUID_TYPE_RANDOM);
-
-        // Same rules as signup.php: the name is used in file names, URLs and pages
-        $username = substr(preg_replace('/[^A-Za-z0-9_.-]/', '', explode('@', $email)[0]), 0, 24);
-        $username = preg_replace('/^[^A-Za-z0-9]+/', '', $username);
-        if (strlen($username) < 3) $username = 'cook';
-        $taken = $db->prepare("SELECT 1 FROM users WHERE username = :u");
-        $taken->execute([':u' => $username]);
-        if ($taken->fetchColumn()) $username .= '-' . bin2hex(random_bytes(2));
-
-        $db->prepare("
-        INSERT INTO users (id, email, username)
-        VALUES (:id, :email, :username)
-        ")->execute([
-            ':id' => $userId,
-            ':email' => $email,
-            ':username' => $username
-        ]);
-
-        // Google sign-ups never got the default avatar, so their picture was a broken image
-        require_once __DIR__ . '/../includes/identicon.php';
-        $dir = __DIR__ . '/../uploads/profile_pictures';
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
-        file_put_contents("$dir/{$username}_avatar.svg", generateIdenticon($email));
-    }
-
-    $db->prepare("
-    INSERT INTO auth_providers (id, user_id, provider, provider_user_id)
-    VALUES (:id, :user_id, 'google', :gid)
-    ")->execute([
-        ':id' => uuid_create(UUID_TYPE_RANDOM),
-        ':user_id' => $userId,
-        ':gid' => $googleId
-    ]);
+function googleLoginProblem(string $message, int $status = 400): never {
+    http_response_code($status);
+    require_once __DIR__ . '/../includes/modules.php';
+    ?><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <?php getHeadAssets(); ?>
+    <title>Sign-in problem - FoodDecider</title>
+    <style>.auth-problem { max-width: 32rem; margin: 18vh auto; padding: 0 1rem; } .auth-problem p { margin: 1rem 0; }</style>
+</head>
+<body>
+    <main class="auth-problem">
+        <h1>Couldn’t sign you in with Google</h1>
+        <p><?= htmlspecialchars($message) ?></p>
+        <p><a class="btn p" href="/">Back to FoodDecider</a> <a class="btn" href="/auth/google.php">Try again</a></p>
+    </main>
+</body>
+</html><?php
+    exit;
 }
 
-$db->commit();
+$returnTo = safeReturnPath($_SESSION['google_oauth']['return'] ?? '/');
 
-session_regenerate_id(true);
-$_SESSION['user_id'] = $userId;
-header('Location: /dashboard.php');
+// They pressed Cancel on Google's page: just go back
+if (isset($_GET['error'])) {
+    unset($_SESSION['google_oauth']);
+    header('Location: ' . $returnTo);
+    exit;
+}
+
+if (!googleConfigured() || !isset($_GET['code'], $_GET['state']) || !is_string($_GET['code']) || !is_string($_GET['state'])) {
+    googleLoginProblem('The sign-in link was incomplete. Please try again.');
+}
+
+try {
+    $claims = googleFinish($_GET['code'], $_GET['state']);
+} catch (Throwable $e) {
+    error_log('Google sign-in: ' . $e->getMessage());
+    googleLoginProblem('The sign-in expired or was started in another tab. Please try again.');
+}
+
+try {
+    $user = userForGoogle(db(), $claims);
+} catch (GoogleLoginRefused $e) {
+    googleLoginProblem($e->getMessage(), 409);
+} catch (Throwable $e) {
+    error_log('Google sign-in, account: ' . $e->getMessage());
+    googleLoginProblem('Something went wrong on our side. Please try again in a moment.', 500);
+}
+
+session_regenerate_id(true);   // new session id on login
+$_SESSION['user_id'] = $user['id'];
+
+header('Location: ' . $claims['return']);
 exit;
-
-?>

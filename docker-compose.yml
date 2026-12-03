@@ -146,7 +146,7 @@ services:
     image: grafana/grafana:latest
     container_name: recipe_grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"   # only from this machine (ssh -L 3000:localhost:3000 server to look)
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${POSTGRES_PASSWORD}
       - GF_USERS_ALLOW_SIGN_UP=false

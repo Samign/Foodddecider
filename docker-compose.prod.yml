@@ -1,0 +1,41 @@
+# Production: the site on your domain with HTTPS. Use together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Caddy answers on ports 80/443, gets and renews the HTTPS certificate by itself (Let's Encrypt)
+# and passes everything on to nginx. Nothing else is reachable from the internet.
+# See DEPLOY.md.
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: recipe_caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"     # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, e.g. DOMAIN=fooddecider.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data          # the certificates: keep this volume
+      - caddy_config:/config
+    depends_on:
+      - nginx
+
+  nginx:
+    ports: !reset []      # only Caddy talks to nginx now
+
+  php:
+    restart: unless-stopped
+
+  ollama:
+    restart: unless-stopped   # imports keep working after the server reboots
+
+  db:
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -37,6 +37,18 @@ $stmt = db()->prepare("
 $stmt->execute([':user' => $identifier]);
 $user = $stmt->fetch();
 
+if (!$user) {
+    // Signed up with Google, never set a password: say so instead of "wrong password"
+    $google = db()->prepare("
+        SELECT 1 FROM users u JOIN auth_providers ap ON ap.user_id = u.id
+        WHERE (u.email = :user OR u.username = :user) AND ap.provider = 'google'
+    ");
+    $google->execute([':user' => $identifier]);
+    if ($google->fetchColumn()) {
+        loginFailed($wantsJson, 'This account uses Google sign-in. Press “Continue with Google”.', 401);
+    }
+}
+
 if (!$user || !password_verify($password, $user['password_hash'])) {
     loginFailed($wantsJson, 'That email/username and password don’t match.', 401);
 }

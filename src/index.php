@@ -6,12 +6,13 @@ require_once __DIR__ . '/includes/user_fetcher.php';
 require_once __DIR__ . '/includes/modules.php';
 
 $recipe = null;
-$requestUri = $_SERVER['REQUEST_URI'];
-$requestUri = trim($requestUri, '/');
+// The path only, without slashes at the ends: "recipe/12" (the old check looked for "/recipe/",
+// which the trim had removed, so a shared link never got its title or preview)
+$requestUri = trim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '', '/');
 
 $userLoggedIn = isset($_SESSION['user_id']);
 
-if (preg_match('/\/recipe\/(\d+)/', $requestUri, $matches)) {
+if (preg_match('~^recipe/(\d+)~', $requestUri, $matches)) {
     $recipeId = filter_var($matches[1], FILTER_VALIDATE_INT);
     if ($recipeId) {
         $recipe = getRecipe($recipeId);
@@ -27,11 +28,11 @@ if (preg_match('/\/recipe\/(\d+)/', $requestUri, $matches)) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <?php getHeadAssets(); ?>
     <?php if ($recipe): ?>
-        <title><?php echo htmlspecialchars($recipe['title']); ?></title>
-        <meta property="og:title" content="<?php echo htmlspecialchars($recipe['title']); ?>">
-        <meta property="og:image" content="<?php echo htmlspecialchars($recipe['image_url']); ?>">
+        <title><?php echo htmlspecialchars($recipe['title']); ?> - FoodDecider</title>
+        <?php recipeLinkPreview($recipe); ?>
     <?php else: ?>
         <title>Decide your next meal</title>
+        <?php siteLinkPreview('FoodDecider - decide your next meal'); ?>
     <?php endif; ?>
 
 </head>
@@ -45,7 +46,9 @@ if (preg_match('/\/recipe\/(\d+)/', $requestUri, $matches)) {
         <noscript>
             <div class="recipe-static">
                 <h2><?php echo htmlspecialchars($recipe['title']); ?></h2>
-                <img src="<?php echo htmlspecialchars($recipe['image_url']); ?>" alt="Recipe image">
+                <?php if (!empty($recipe['image_base'])): ?>
+                    <img src="/uploads/recipe_pictures/<?php echo rawurlencode($recipe['image_base']); ?>_600.webp" alt="">
+                <?php endif; ?>
                 <p><?php echo htmlspecialchars($recipe['description']); ?></p>
             </div>
         </noscript>

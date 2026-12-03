@@ -175,6 +175,8 @@ function deleteImageFiles(string $imageType, ?string $base): void {
         $path = imageDir($imageType) . "/$base$suffix.webp";
         if (is_file($path)) @unlink($path);
     }
+    $preview = __DIR__ . "/../uploads/preview_pictures/$base.jpg";   // the link-preview copy (link_preview.php)
+    if (is_file($preview)) @unlink($preview);
 }
 
 // ── Writing ──────────────────────────────────────────────────────────────────

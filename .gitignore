@@ -7,3 +7,4 @@ prometheus_data
 .env
 raw_data/
 uploads/
+backups/
