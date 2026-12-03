@@ -24,8 +24,12 @@ from json_repair import repair_json
 
 try:                                    # loaded as src.api.LLM_Parser.recipe_parser_service (Docker)
     from .ingredient_parser import repair_model_ingredient, ingredients_from_page
+    from .page_sections import ingredient_sections_from_html, step_sections_from_html, titles_by_similarity, steps_from_prefixes, recipe_from_article, article_html
+    from .ingredient_translator import IngredientTranslator
 except ImportError:                     # run directly: python recipe_parser_service.py
     from ingredient_parser import repair_model_ingredient, ingredients_from_page
+    from page_sections import ingredient_sections_from_html, step_sections_from_html, titles_by_similarity, steps_from_prefixes, recipe_from_article, article_html
+    from ingredient_translator import IngredientTranslator
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -83,6 +87,7 @@ class Ingredient(BaseModel):
     unit: Optional[str] = None
     notes: Optional[str] = None
     raw: Optional[str] = None            # "2 dl heavy cream, grated", what the user sees/edits
+    name_en: Optional[str] = None        # plain English food name, for the nutrition lookup
 
 
 class IngredientSection(BaseModel):
@@ -252,6 +257,53 @@ COURSE_SYNONYMS = {
 }
 
 
+COURSE_SYNONYMS.update({
+    "huvudrätt": "dinner", "varmrätt": "dinner", "kvällsmat": "dinner", "abendessen": "dinner", "hauptgericht": "dinner",
+    "bakverk": "dessert", "kakor": "dessert", "småkakor": "dessert", "tårtor": "dessert", "baked goods": "dessert",
+    "cookies": "dessert", "cakes": "dessert", "sweets": "dessert", "nachspeise": "dessert", "nachtisch": "dessert",
+    "drycker": "drink", "drinks": "drink", "cocktails": "drink", "cocktail": "drink", "getränk": "drink", "smoothies": "drink",
+    "såser": "sauce", "sauces": "sauce", "dips": "sauce", "dip": "sauce", "dressings": "sauce", "marinades": "sauce",
+    "soße": "sauce", "sauce": "sauce", "breakfast": "breakfast", "brunch": "brunch", "mellanmål": "snack",
+})
+
+# What a dish IS, from the words of its name. Swedish and German glue words together ("bearnaisesås",
+# "chokladbiskvier"), so these are matched as word endings. Checked in this order; first hit wins.
+COURSE_BY_NAME = [
+    ("drink",     r"(drink|dryck|smoothie|juice|lemonad|lemonade|saft|cocktail|mocktail|milkshake|shake|latte|"
+                  r"kaffe|coffee|chai|punsch|punch|glögg|sangria|bål|lassi|kakao|hot chocolate|varm choklad|"
+                  r"cider|spritz|mojito|margarita|tea)"),
+    ("sauce",     r"(sås|sauce|soße|dressing|vinaigrette|aioli|majonnäs|mayonnaise|mayo|pesto|salsa|chutney|dip|"
+                  r"dipp|gravy|marinad|marinade|glaze|glasyr|tzatziki|guacamole|hummus|röra|smör|butter|ketchup|"
+                  r"relish|sylt|jam|marmelad|curd|kräm)"),
+    ("dessert",   r"(kaka|kakor|cake|cakes|tårta|tårtor|biskvi|biskvier|cookie|cookies|kex|muffin|muffins|"
+                  r"bulle|bullar|buns|brownie|brownies|cheesecake|glass|ice cream|sorbet|pudding|mousse|"
+                  r"crumble|pannacotta|tiramisu|fudge|kola|praliner|tryffel|truffles|choklad|chokladbollar|"
+                  r"semla|semlor|wienerbröd|kanelbullar|macarons?|donuts?|munkar)"),
+    ("breakfast", r"(gröt|porridge|granola|müsli|muesli|overnight oats|frukost|breakfast)"),
+]
+
+
+def course_from_name(title: Optional[str], course_types: dict) -> Optional[int]:
+    """'Bearnaisesås' -> sauce, 'Chokladbiskvier' -> dessert, 'Jordgubbssmoothie' -> drink.
+    Only the dish itself counts: 'Pasta med pestosås' is pasta (dinner), so the name is cut at med/with."""
+    if not title:
+        return None
+    head = re.split(r"\s+(?:med|with|mit|och|and|på|on|i|in|till|to|à la|al|alla)\s+|[,:(–-]", title.lower(), maxsplit=1)[0]
+    words = re.findall(r"[^\W\d_]+", head)
+    if not words:
+        return None
+    text = " ".join(words)
+    savory = re.match(r"(kött|fisk|kyckling|fläsk|lax|räk|potatis|grönsak|biff|kalkon|meat|fish|chicken|crab|krabb)", words[-1])
+    for course, pattern in COURSE_BY_NAME:
+        if course not in course_types:
+            continue
+        # Only the END of the name decides: "Bearnaisesås" ends in sås, but "Pestopasta" ends in pasta
+        # and "Smörstekt lax" in lax. "Köttbullar" and "fiskkaka" are not baking.
+        if re.search(rf"(?:{pattern})$", text) and not (course == "dessert" and savory):
+            return course_types[course]
+    return None
+
+
 def match_course(value: Any, course_types: dict) -> Optional[int]:
     """course_types: {"dinner": 4, ...} from the DB. Returns an id or None."""
     if isinstance(value, list):
@@ -332,6 +384,27 @@ async def _check_request(request: httpx.Request) -> None:
 
 
 MAX_PAGE_BYTES = 3 * 1024 * 1024
+
+# What a normal browser sends. "RecipeParser/1.0" got us blocked by several big recipe sites.
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Accept-Encoding": "gzip, deflate",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+}
+FALLBACK_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+               "Version/18.1 Safari/605.1.15")
+try:                                    # HTTP/2 if the h2 package is installed (some CDNs prefer it)
+    import h2  # noqa: F401
+    _HTTP2 = True
+except ImportError:
+    _HTTP2 = False
 
 
 def find_jsonld_recipe(soup: BeautifulSoup) -> Optional[dict]:
@@ -431,11 +504,28 @@ def canonical_source(url: str, canonical: Optional[str]) -> str:
     return url
 
 
+def meta_lang(soup: BeautifulSoup) -> Optional[str]:
+    tag = soup.find("meta", attrs={"property": "og:locale"}) or soup.find("meta", attrs={"http-equiv": "content-language"})
+    return tag.get("content") if tag else None
+
+
 class RecipeParser:
     """Core recipe parsing logic"""
     
     def __init__(self):
         self.llm_client = LLMClient(Config.BACKEND)
+        self.translator = IngredientTranslator(self.llm_client)
+
+    async def add_english_names(self, recipe_data: dict, lang: Optional[str]) -> None:
+        """Every ingredient gets name_en (English food name) for the nutrition lookup."""
+        items = [ing for sec in recipe_data["ingredient_sections"] for ing in sec["ingredients"]]
+        if not items:
+            return
+        english = await self.translator.translate(
+            [ing["ingredient"] for ing in items], [ing.get("raw") or ing["ingredient"] for ing in items], lang)
+        for ing, name in zip(items, english):
+            if name:
+                ing["name_en"] = name
     
     def sanitize_recipe(self, data: dict, page: dict, db: dict) -> dict:
         """Turn the model's JSON into something Recipe() and the PHP side accept.
@@ -470,6 +560,13 @@ class RecipeParser:
         from_page = ingredients_from_page(ld_lines, clean_ing) if isinstance(ld_lines, list) else []
         if from_page:
             clean_ing = from_page
+        # Section headings read from the page's HTML ("Bröd", "Pulled chicken") beat the model's guess
+        html_ing = page.get("html_ing_sections") or []
+        if html_ing and (any(s["title"] for s in html_ing) or page.get("from_article")):
+            html_count = sum(len(s["ingredients"]) for s in html_ing)
+            model_count = sum(len(s["ingredients"]) for s in clean_ing)
+            if ld_lines or html_count >= 0.7 * model_count:
+                clean_ing = html_ing
         data["ingredient_sections"] = clean_ing
 
         step_sections = data.get("step_sections")
@@ -485,8 +582,22 @@ class RecipeParser:
                 clean_steps.append({"title": section.get("title") or None, "steps": steps})
         # The model sometimes loses steps on long pages; the page's own list is complete
         ld_steps = jsonld_instructions(ld.get("recipeInstructions")) if ld else []
+        model_steps = clean_steps
         if ld_steps and sum(len(s["steps"]) for s in ld_steps) > sum(len(s["steps"]) for s in clean_steps):
             clean_steps = ld_steps
+        # Step headings: from the page's HTML first, else put the model's headings on the page's steps
+        html_steps = page.get("html_step_sections") or []
+        if html_steps and (any(s["title"] for s in html_steps) or page.get("from_article")):
+            html_count = sum(len(s["steps"]) for s in html_steps)
+            if ld_steps or html_count >= 0.7 * sum(len(s["steps"]) for s in clean_steps):
+                clean_steps = html_steps
+        elif len(clean_steps) == 1 and not clean_steps[0]["title"]:
+            # "Hamburgerbröd: Sätt ugnen på..." -> a section per heading; else the model's headings
+            first_ing = next((sec["title"] for sec in data["ingredient_sections"] if sec.get("title")), None)
+            titled = (steps_from_prefixes(clean_steps[0]["steps"], first_ing)
+                      or titles_by_similarity(clean_steps[0]["steps"], model_steps, "steps"))
+            if titled:
+                clean_steps = titled
         data["step_sections"] = clean_steps
 
         # Times and servings: the page's structured data first, then the model
@@ -502,8 +613,11 @@ class RecipeParser:
         data["total_time"] = total or ((prep or 0) + (cook or 0)) or None
         data["servings"] = parse_servings(ld.get("recipeYield")) or parse_servings(data.get("servings"))
 
-        data["course_type"] = (match_course(data.get("course_type"), db["course_types"])
-                               or match_course(jsonld_list(ld.get("recipeCategory")), db["course_types"]))
+        # The dish's own name first (sauces and drinks were often filed as dinner), then the site's
+        # category, then the model's guess
+        data["course_type"] = (course_from_name(data.get("title") or ld.get("name"), db["course_types"])
+                               or match_course(jsonld_list(ld.get("recipeCategory")), db["course_types"])
+                               or match_course(data.get("course_type"), db["course_types"]))
         data["tags"] = drop_impossible_diet_tags(
             normalize_tags(data.get("tags"), db["tags"], Config.MAX_TAGS), data["ingredient_sections"])
         data["image_url"] = page.get("image") or data.get("image_url")
@@ -619,7 +733,9 @@ class RecipeParser:
         FIELD RULES:
         1. Preserve original language in title, description, ingredients, and steps.
         2. course_type must be exactly one of: {courses}. Never a number. Infer from context if not labeled
-           (a starter or side dish -> "snack" or "dinner", a cake or cookies -> "dessert", a dressing -> "sauce" if listed).
+           (a starter or side dish -> "snack" or "dinner", a cake or cookies -> "dessert",
+           a sauce, dressing, dip, pesto, marinade or spread -> "sauce", anything you drink -> "drink").
+           Decide by what the recipe MAKES, not by what is in it: a pasta with pesto is "dinner".
         3. servings: extract the number as a string ("4"). May appear near plate/person icons or as "serves 4", "4 portioner", "pour 4 personnes".
         4. prep_time / cook_time / total_time: may appear as bare numbers next to clock icons with no label.
            Convention: first = prep_time, second = cook_time. Sum them for total_time if not given.
@@ -832,35 +948,44 @@ class RecipeParser:
         return prompt
     
     async def fetch_webpage(self, url: str) -> dict:
-        """Fetch and extract text content from webpage"""
-        async with httpx.AsyncClient(timeout=30.0, max_redirects=5,
+        """Fetch and extract text content from webpage.
+        Sends the headers a normal browser sends: many big sites (ica.se and others behind Akamai or
+        Cloudflare) refuse anything that calls itself a bot. One retry with other headers on 403/429."""
+        attempts = [BROWSER_HEADERS, {**BROWSER_HEADERS, "User-Agent": FALLBACK_UA, "Sec-Fetch-Site": "cross-site",
+                                      "Referer": "https://www.google.com/"}]
+        last_error: Optional[Exception] = None
+        async with httpx.AsyncClient(timeout=30.0, max_redirects=5, http2=_HTTP2,
                                      event_hooks={"request": [_check_request]}) as client:
-            try:
-                async with client.stream(
-                    "GET",
-                    str(url),
-                    headers={
-                        "User-Agent": "Mozilla/5.0 (compatible; RecipeParser/1.0)",
-                        "Accept": "text/html,application/xhtml+xml"
-                    },
-                    follow_redirects=True
-                ) as response:
-                    response.raise_for_status()
-                    body = b""
-                    async for chunk in response.aiter_bytes():
-                        body += chunk
-                        if len(body) > MAX_PAGE_BYTES:      # a recipe page is never this big
-                            break
-                    html_content = body.decode(response.encoding or "utf-8", errors="replace")
+            for headers in attempts:
+                try:
+                    async with client.stream("GET", str(url), headers=headers, follow_redirects=True) as response:
+                        if response.status_code in (403, 429, 503) and headers is not attempts[-1]:
+                            last_error = httpx.HTTPStatusError(f"{response.status_code}", request=response.request, response=response)
+                            continue
+                        response.raise_for_status()
+                        body = b""
+                        async for chunk in response.aiter_bytes():
+                            body += chunk
+                            if len(body) > MAX_PAGE_BYTES:      # a recipe page is never this big
+                                break
+                        html_content = body.decode(response.encoding or "utf-8", errors="replace")
+                    return await self.extract_recipe_content(html_content)
+                except HTTPException:
+                    raise
+                except httpx.HTTPStatusError as e:
+                    last_error = e
+                    break
+                except httpx.TimeoutException as e:
+                    logger.error(f"Timed out fetching {url}: {e}")
+                    raise HTTPException(status_code=400, detail="fetch: timeout")
+                except Exception as e:
+                    logger.error(f"Error fetching webpage: {e!r}")
+                    raise HTTPException(status_code=400, detail=f"fetch: {type(e).__name__}")
 
-                return await self.extract_recipe_content(html_content)
+        code = last_error.response.status_code if isinstance(last_error, httpx.HTTPStatusError) else 0
+        logger.error(f"Site refused {url}: HTTP {code}")
+        raise HTTPException(status_code=400, detail=f"fetch: http {code}")
 
-            except HTTPException:
-                raise
-            except Exception as e:
-                logger.error(f"Error fetching webpage: {e}")
-                raise HTTPException(status_code=400, detail=f"Failed to fetch webpage: {str(e)}")
-    
     async def extract_recipe_content(self, html: str) -> dict:
         """Returns {"text": what the model reads, "jsonld": schema.org Recipe or None,
         "image": best image url, "site_tags": the site's own keywords/categories}."""
@@ -868,6 +993,32 @@ class RecipeParser:
 
         # Read structured data BEFORE scripts are stripped below (it lives in <script> tags)
         ld = find_jsonld_recipe(soup)
+
+        # Section headings from the visible page (structured data has none)
+        ld_flat_steps = [step for sec in jsonld_instructions(ld.get("recipeInstructions")) for step in sec["steps"]] if ld else []
+        try:
+            html_ing_sections = ingredient_sections_from_html(soup, (ld or {}).get("recipeIngredient"))
+            html_step_sections = step_sections_from_html(soup, ld_flat_steps)
+        except Exception as e:                       # never let this break an import
+            logger.warning(f"Reading sections from the page failed: {e}")
+            html_ing_sections, html_step_sections = [], []
+        # No recipe data: maybe a blog post. Sites built with JavaScript keep the post's HTML in
+        # Article/BlogPosting data (articleBody); others have it in <article>/<main>
+        from_article, article_text = False, ""
+        if not ld:
+            try:
+                post = article_html(soup)
+                fragment = (BeautifulSoup(post, "html.parser") if post else
+                            BeautifulSoup(str(soup.find("article") or soup.find("main") or ""), "html.parser"))
+                if post:
+                    article_text = re.sub(r"\s+", " ", BeautifulSoup(post, "html.parser").get_text(" ")).strip()
+                a_ing, a_steps = recipe_from_article(fragment)
+                if a_ing:
+                    html_ing_sections, html_step_sections, from_article = a_ing, a_steps, True
+            except Exception as e:
+                logger.warning(f"Reading the post as a recipe failed: {e}")
+        html_tag = soup.find("html")
+        lang = (html_tag.get("lang") if html_tag else None) or meta_lang(soup)
 
         # Pull meta tags first
         meta = {}
@@ -901,6 +1052,8 @@ class RecipeParser:
         for tag in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript"]):
             tag.decompose()
         body_text = re.sub(r'\s+', ' ', soup.get_text()).strip()
+        if article_text:
+            body_text = f"{article_text}\n{body_text}"
 
         return {
             "text": f"{meta_block}\nPAGE TEXT:\n{body_text}"[:Config.PAGE_TEXT_CHARS + 4000],
@@ -910,6 +1063,10 @@ class RecipeParser:
             "site_name": (meta.get("og:site_name") or (jsonld_person(ld.get("publisher")) if ld else None)),
             "canonical": canonical,
             "site_tags": list({slugify(t): t for t in reversed(site_tags) if slugify(t)}.values())[::-1][:15],
+            "html_ing_sections": html_ing_sections,
+            "html_step_sections": html_step_sections,
+            "from_article": from_article,
+            "lang": lang,
         }
 
     async def parse_recipe(self, url: str, language_hint: Optional[str] = None) -> Recipe:
@@ -941,6 +1098,7 @@ class RecipeParser:
 
             recipe_data = self.sanitize_recipe(recipe_data, page, db)
             recipe_data["source_url"] = canonical_source(url, page.get("canonical"))
+            await self.add_english_names(recipe_data, page.get("lang") or language_hint)
 
             if not recipe_data["ingredient_sections"] or not recipe_data["step_sections"]:
                 raise ValueError("no ingredients or steps found on the page")
@@ -1019,6 +1177,21 @@ async def parse_recipe_endpoint(request: ParseRequest):
     except Exception as e:
         logger.error(f"Unexpected error parsing recipe: {e}")
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
+class TranslateRequest(BaseModel):
+    names: List[str] = Field(..., max_length=200)
+    lines: Optional[List[str]] = None
+    lang: Optional[str] = None
+
+
+@app.post("/translate")
+async def translate_endpoint(request: TranslateRequest):
+    """Ingredient names in any language -> English food names (same order; null where unsure).
+    Used by the PHP side for recipes typed in by hand and by fix_nutrition.php."""
+    names = [n[:200] for n in request.names]
+    english = await parser.translator.translate(names, request.lines, request.lang)
+    return {"translations": english}
 
 
 @app.post("/parse/batch")

@@ -35,6 +35,8 @@ if ($photoError) {
 
 // echo "Input data received: " . json_encode($input) . "\n"; // Debugging line
 
+$forkedFrom = forkableRecipeId($input['forked_from_recipe_id'] ?? null);
+
 $recipeId = addRecipe([
     'name' => $input['name'],
     'description' => $input['description'],
@@ -46,7 +48,7 @@ $recipeId = addRecipe([
     'servings' => $input['servings'],
     'step_sections' => $input['steps'] ?? [],
     'ingredient_sections' => $input['ingredients'] ?? [],
-    'forked_from_recipe_id' => forkableRecipeId($input['forked_from_recipe_id'] ?? null),
+    'forked_from_recipe_id' => $forkedFrom,
     'tags' => $input['tags'] ?? []
 ]);
 
@@ -61,9 +63,24 @@ if ($recipePicture) {
         ->execute([':image_base' => $recipePicture, ':id' => $recipeId]);
 }
 
+// A fork without a (usable) new photo keeps the original's photo, as its own copy (see copyImageFiles())
+$keptOriginal = false;
+if (!$recipePicture && $forkedFrom) {
+    $parent = db()->prepare("SELECT image_base FROM recipes WHERE id = :id");
+    $parent->execute([':id' => $forkedFrom]);
+    $copied = copyImageFiles('recipe', $parent->fetchColumn() ?: null, $recipeId);
+    if ($copied) {
+        db()->prepare("UPDATE recipes SET image_base = :image_base WHERE id = :id")
+            ->execute([':image_base' => $copied, ':id' => $recipeId]);
+        $keptOriginal = true;
+    }
+}
+
 // Tell the person when their photo wasn't used, instead of quietly saving without it
 $warning = null;
-if ($photoError) {
+if ($keptOriginal && photoWasSent($input['picture'])) {
+    $warning = 'Your photo couldn’t be used, so your version keeps the original photo. ' . ($photoError ?? '');
+} elseif ($photoError) {
     $warning = "Recipe saved without a photo. $photoError";
 } elseif (photoWasSent($input['picture']) && !$recipePicture) {
     $warning = 'Recipe saved without a photo: it could not be processed. Edit the recipe to try another one.';

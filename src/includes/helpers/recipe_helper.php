@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../ingredient_matcher.php';
+require_once __DIR__ . '/../ingredient_translator.php';
 
 function extractSourceKey(string $url): ?string {
     $host = parse_url(trim($url), PHP_URL_HOST);
@@ -203,11 +204,29 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
         RETURNING id
     ");
  
+    ensureTranslationSchema($db);
     $ingStmt = $db->prepare("
         INSERT INTO recipe_ingredients
-        (recipe_id, section_id, ingredient_name, ingredient_id, amount, unit, size, position, raw_input, is_soft)
-        VALUES (:recipe_id, :section_id, :ingredient_name, :ingredient_id, :amount, :unit, :size, :position, :raw_input, :is_soft)
+        (recipe_id, section_id, ingredient_name, ingredient_name_en, ingredient_id, amount, unit, size, position, raw_input, is_soft)
+        VALUES (:recipe_id, :section_id, :ingredient_name, :ingredient_name_en, :ingredient_id, :amount, :unit, :size, :position, :raw_input, :is_soft)
     ");
+
+    // English names: from the import (name_en), else ones translated before. Missing ones are
+    // translated after the response (queueIngredientTranslation), see includes/ingredient_translator.php
+    $foodName = fn(string $name) => trim(preg_replace('/[,(].*$/u', '', $name)) ?: $name;
+    $allNames = [];
+    $fromImport = [];
+    foreach ($ingredientSections as $section) {
+        foreach ((array)($section['ingredients'] ?? []) as $ing) {
+            $n = is_string($ing) ? $ing : (string)($ing['ingredient'] ?? $ing['raw'] ?? '');
+            if (trim($n) === '') continue;
+            $allNames[] = $foodName($n);
+            if (is_array($ing) && !empty($ing['name_en'])) $fromImport[$foodName($n)] = (string)$ing['name_en'];
+        }
+    }
+    rememberTranslations($db, $fromImport);
+    $english = $fromImport + cachedTranslations($db, $allNames);
+    $missingEnglish = false;
  
     $sectionPosition = 1;
     $globalIngPosition = 1;
@@ -238,8 +257,11 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                     $isSoft = !empty($ingredient['soft']) ? '1' : '0';
                 }
  
-                // Match on the food itself: "mature cheddar, coarsely grated" -> "mature cheddar"
-                $match          = match_ingredient($db, trim(preg_replace('/[,(].*$/u', '', $name)) ?: $name);
+                // Match on the food itself: "mature cheddar, coarsely grated" -> "mature cheddar",
+                // trying its English name first ("kycklinglårfilé" -> "chicken thigh fillet")
+                $nameEn         = $english[$foodName($name)] ?? null;
+                $missingEnglish = $missingEnglish || $nameEn === null;
+                $match          = match_ingredient($db, $foodName($name), $nameEn);
                 $ingredientId   = $match ? $match['id'] : null;
                 // Show the recipe's own words ("Mature cheddar"), not the database's name ("Cheese, cheddar");
                 // the match is only the link to nutrition data
@@ -253,6 +275,7 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                     ':recipe_id'       => $recipeId,
                     ':section_id'      => $sectionId,
                     ':ingredient_name' => $ingredientName,
+                    ':ingredient_name_en' => $nameEn !== null ? mb_substr($nameEn, 0, 120) : null,
                     ':ingredient_id'   => $ingredientId,
                     ':amount'          => $amount,
                     ':unit'            => $unit,
@@ -276,5 +299,9 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                 }
             }
         }
+    }
+
+    if ($missingEnglish) {
+        queueIngredientTranslation($recipeId);
     }
 }

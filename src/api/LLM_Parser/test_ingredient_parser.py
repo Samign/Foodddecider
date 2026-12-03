@@ -39,7 +39,10 @@ from ingredient_parser import (  # noqa: E402
     ("1 krm salt", "1", "krm", "Salt", None),
     ("3 dl vispgrädde", "3", "dl", "Vispgrädde", None),
     ("2 st ägg", "2", None, "Ägg", None),
-    ("1 förp krossade tomater (400 g)", "1", "pack", "Krossade tomater", "400 g"),
+    ("1 förp krossade tomater (400 g)", "400", "g", "Krossade tomater", "1 förp"),
+    ("1 burk vita bönor (à 380 g)", "380", "g", "Vita bönor", "1 burk"),
+    ("2 burkar kokosmjölk à 400 ml", "800", "ml", "Kokosmjölk", "2 burkar"),
+    ("1 huvud isbergssallad", "1", "head", "Isbergssallad", None),
     ("500 g nötfärs", "500", "g", "Nötfärs", None),
     ("0,5 tsk chiliflakes", "0.5", "tsp", "Chiliflakes", None),
     # Things that only look like units
@@ -103,3 +106,28 @@ def test_container_after_weight_is_a_note():
     assert "198g can" in r["notes"]
     r = parse_ingredient_line("400g tin of chickpeas")
     assert (r["amount"], r["unit"], r["ingredient"]) == ("400", "g", "Chickpeas")
+
+
+def test_model_put_the_whole_line_in_notes():
+    # vivavinomat: no recipe data, the model left the amount empty and wrote the line in the notes
+    from ingredient_parser import repair_model_ingredient
+    out = repair_model_ingredient({"ingredient": "Fläskschnitzel", "amount": None, "unit": None,
+                                   "notes": "4 fläskschnitzlar eller benfri kotlett"})
+    assert (out["amount"], out["unit"]) == ("4", None) and out["ingredient"].startswith("Fläskschnitzlar")
+    out = repair_model_ingredient({"ingredient": "Svartpeppar", "notes": "1 krm svartpeppar"})
+    assert (out["amount"], out["unit"], out["ingredient"]) == ("1", "krm", "Svartpeppar")
+    out = repair_model_ingredient({"ingredient": "Citron", "notes": "saften"})      # nothing to read: unchanged
+    assert out["amount"] is None and out["notes"] == "saften"
+
+
+def test_fractions_without_a_unit():
+    assert parse_ingredient_line("1/2 kycklingbuljongtärning")["amount"] == "0.5"
+    assert parse_ingredient_line("½ lök")["amount"] == "0.5"
+
+
+def test_total_weight_in_brackets():
+    r = parse_ingredient_line("4 kycklingfiléer (4 filéer motsvarar ca 600 g)")
+    assert (r["amount"], r["unit"]) == ("600", "g")
+    r = parse_ingredient_line("2 avokador (à 150 g)")
+    assert (r["amount"], r["unit"]) == ("300", "g")
+    assert parse_ingredient_line("4 port ris")["unit"] == "portion"

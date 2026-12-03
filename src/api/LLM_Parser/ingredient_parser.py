@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 from difflib import SequenceMatcher
 from typing import Optional
 
@@ -48,6 +49,8 @@ _UNIT_GROUPS = {
     "handful": ["handful", "handfuls", "näve", "nävar"],
     "sprig": ["sprig", "sprigs", "kvist", "kvistar"],
     "stick": ["stick", "sticks"],
+    "head": ["head", "heads", "huvud", "kopf", "tête"],
+    "portion": ["port", "port.", "portion", "portioner", "portions", "serving", "servings", "portionen"],
     "fillet": ["fillet", "fillets", "filé", "fileer", "filéer"],
     "piece": ["piece", "pieces", "pc", "pcs", "st", "stk", "stck", "stycken"],
 }
@@ -62,6 +65,8 @@ CANONICAL_UNITS = set(_UNIT_GROUPS)
 METRIC_UNITS = {"g", "kg", "mg", "ml", "cl", "dl", "l"}
 # "piece"/"st" carries no information for display: "2 st ägg" -> "2 ägg"
 SILENT_UNITS = {"piece"}
+# Packs whose weight is often written next to them: "1 burk (à 380 g)"
+PACK_UNITS = {"can", "pack"}
 
 _SIZE_WORDS = r"(?:small|medium|large|extra[- ]large|big|heaped|level|rounded|generous|good|liten|små|stor|stora|medelstor|medelstora|rågad|struken)"
 
@@ -73,7 +78,8 @@ _UNIT_RE = rf"(?P<unit>{_unit_alt})\.?(?![a-zåäöéü])"
 # ── Quantities ───────────────────────────────────────────────────────────────
 _FRACTIONS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8",
               "⅜": "3/8", "⅝": "5/8", "⅞": "7/8", "⅕": "1/5", "⅙": "1/6"}
-_NUM = r"\d+(?:[.,]\d+)?(?:\s+\d+/\d+)?|\d+/\d+"
+# Longest form first: "1 1/2", then "1/2", then "1.5" (else "1/2 lök" stops at "1")
+_NUM = r"\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?"
 _QTY_RE = rf"(?P<qty>(?:{_NUM})(?:\s*(?:-|–|—|to|till|à|bis)\s*(?:{_NUM}))?)"
 _WORD_QTY = {"a": "1", "an": "1", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
              "six": "6", "half": "0.5", "half a": "0.5", "en": "1", "ett": "1", "två": "2", "tre": "3",
@@ -154,6 +160,9 @@ def _split_name_notes(rest: str) -> tuple[str, Optional[str]]:
 
 def parse_ingredient_line(line: str) -> Optional[dict]:
     """One line -> dict, or None when the line is empty."""
+    # Some sites send "a" + combining ring instead of "å", or &auml;: make it one plain character,
+    # or Swedish words like "fläsk" never match anything later on
+    line = unicodedata.normalize("NFC", html.unescape(str(line or "")))
     text = _clean(line)
     if not text:
         return None
@@ -176,6 +185,7 @@ def parse_ingredient_line(line: str) -> Optional[dict]:
     range_text = lead["qty"] if lead and re.search(r"\d\s*(?:-|–|—|to|till|à|bis)\s*\d", lead["qty"]) else None
 
     first = _measure_at(text)
+    measure_text = text[:first[2]].strip() if first else None     # "1 burk", as the page wrote it
     if first:
         amount, unit, end = first
         rest = text[end:]
@@ -234,7 +244,29 @@ def parse_ingredient_line(line: str) -> Optional[dict]:
         unit = None
     if range_text and not extra_notes and _number(range_text) == amount:
         extra_notes.append(re.sub(r"\s*[-–—]\s*", "-", range_text) + (f" {unit.replace('_', ' ')}" if unit else ""))
+    # "1 burk vita bönor (à 380 g)", "2 cans chickpeas (400 g each), drained", "2 burkar kokosmjölk à 400 ml":
+    # the pack's weight is the real amount; the note keeps "1 burk" as the page wrote it
+    pack_size = None
+    if unit in PACK_UNITS:
+        size_re = r"(?:à|á|a|each|per|ca\.?|about)?\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|cl|dl|l)\b(?:\s*(?:each|styck|st))?"
+        found = re.search(rf"\s*\(\s*{size_re}\s*\)", rest, re.I) or re.search(rf"\s+(?=à|á){size_re}", rest, re.I)
+        if found:
+            pack_size = (float(found[1].replace(",", ".")), canonical_unit(found[2]))
+            rest = (rest[:found.start()] + rest[found.end():]).strip()
     name, notes = _split_name_notes(rest)
+    if pack_size:
+        extra_notes.append(measure_text or f"{format_amount(amount) or 1} {unit}")
+        amount, unit = (amount or 1) * pack_size[0], pack_size[1]
+    # "4 kycklingfiléer (4 filéer motsvarar ca 600 g)", "2 chicken breasts (about 300 g)": counted
+    # things with their total weight in brackets -> use the weight
+    if unit is None and amount is not None and notes:
+        total = re.search(r"(?:motsvarar|motsvarande|totalt|total|ca\.?|cirka|about|approx\.?|roughly|=|≈)\s*(?:ca\.?\s*)?"
+                          r"(\d+(?:[.,]\d+)?)\s*(g|kg)\b", notes, re.I)
+        each = re.search(r"(?:^|\s)(?:à|á|each|per st|styck)\s*(?:ca\.?\s*)?(\d+(?:[.,]\d+)?)\s*(g|kg)\b", notes, re.I)
+        if each:                                           # "2 avokador (à 150 g)" -> 300 g
+            amount, unit = amount * float(each[1].replace(",", ".")), canonical_unit(each[2])
+        elif total and not re.search(r"\b(each|styck|st\.?|per|à)\b", notes, re.I):
+            amount, unit = float(total[1].replace(",", ".")), canonical_unit(total[2])
     if extra_notes:
         notes = ", ".join([notes] + extra_notes if notes else extra_notes)
     if not name:
@@ -262,6 +294,15 @@ def _looks_clean(ing: dict) -> bool:
 
 def repair_model_ingredient(ing: dict) -> dict:
     """Fix the model's {"ingredient","amount","unit","notes"}; re-parses the whole line when the fields are mixed up."""
+    # The model sometimes leaves the amount empty and puts the page's whole line in the notes:
+    # {"ingredient": "Fläskschnitzel", "notes": "4 fläskschnitzlar eller benfri kotlett"}. Read that line.
+    if ing.get("amount") in (None, "") and not ing.get("unit"):
+        for text in (ing.get("notes"), ing.get("raw")):
+            if isinstance(text, str) and re.match(r"\s*(\d|[½¼¾⅓⅔⅛])", text):
+                parsed = parse_ingredient_line(text)
+                if parsed and parsed.get("amount"):
+                    parsed["raw"] = build_raw(parsed)
+                    return parsed
     if _looks_clean(ing):
         amount = _number(_clean(str(ing["amount"]))) if ing.get("amount") not in (None, "") else None
         unit = canonical_unit(ing.get("unit"))

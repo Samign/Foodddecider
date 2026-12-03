@@ -382,8 +382,9 @@ function renderSteps(stepsEl, recipe) {
 
     const groups = groupBySection(steps, parseJson(recipe.recipe_step_sections));
 
-    stepsEl.innerHTML = renderGrouped(groups, step => {
-        const n = String(step.step_number).padStart(2, '0');
+    // Numbers start again at 01 in every section ("Sauce: 01, 02 … Pasta: 01, 02")
+    stepsEl.innerHTML = renderGrouped(groups, (step, index) => {
+        const n = String(index + 1).padStart(2, '0');
         return `<div class="flex rv-step">
             <div class="instruction-number-expanded">${escapeHtml(n)}</div>
             <p class="instruction-text">${escapeHtml(step.content)}</p>

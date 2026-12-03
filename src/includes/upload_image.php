@@ -144,6 +144,28 @@ function processRecipeImage(?string $imageUrl, ?array $uploadedFile, string|int|
     return $base;
 }
 
+/**
+ * Copy every size of an existing image to a new name for another owner (a forked recipe keeps the
+ * original's photo). A copy, not a shared name: editing or deleting either recipe deletes its own
+ * files, which must never take the other recipe's photo with it. Returns the new image_base or null.
+ */
+function copyImageFiles(string $imageType, ?string $base, string|int|null $ownerId): ?string {
+    if (!$base || !isset(IMAGE_SIZES[$imageType]) || !preg_match('/^[a-z]+_[A-Za-z0-9_-]+$/', $base)) {
+        return null;
+    }
+    $dir   = imageDir($imageType);
+    $owner = preg_replace('/[^A-Za-z0-9_-]/', '', (string)$ownerId) ?: 'x';
+    $new   = $imageType . '_' . substr($owner, 0, 40) . '_' . bin2hex(random_bytes(4));
+    foreach (array_keys(IMAGE_SIZES[$imageType]) as $suffix) {
+        $from = "$dir/$base$suffix.webp";
+        if (!is_file($from) || !copy($from, "$dir/$new$suffix.webp")) {
+            deleteImageFiles($imageType, $new);     // no half-copied sets
+            return null;
+        }
+    }
+    return $new;
+}
+
 /** Remove every size of an image. Safe to call with null or with a name from the database. */
 function deleteImageFiles(string $imageType, ?string $base): void {
     if (!$base || !isset(IMAGE_SIZES[$imageType]) || !preg_match('/^[a-z]+_[A-Za-z0-9_-]+$/', $base)) {

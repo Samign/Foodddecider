@@ -40,13 +40,29 @@ function parseRecipeFromPythonAPI(string $targetUrl): array {
 
     // FastAPI errors come back as {"detail": "..."} with a 4xx/5xx status
     if ($status >= 400 || empty($data['recipe'])) {
-        error_log('Recipe import, parser said: ' . ($data['detail'] ?? $response));
-        return ['ok' => false, 'error' => $status === 400
-            ? 'Could not open that page. Check the link.'
-            : 'Could not find a recipe on that page.'];
+        $detail = is_string($data['detail'] ?? null) ? $data['detail'] : '';
+        error_log('Recipe import, parser said: ' . ($detail ?: $response));
+        return ['ok' => false, 'error' => $status === 400 ? fetchErrorMessage($detail) : 'Could not find a recipe on that page.'];
     }
 
     return ['ok' => true, 'data' => $data];
+}
+
+/** The parser's "fetch: ..." reason -> something the person can act on. */
+function fetchErrorMessage(string $detail): string {
+    // The parser's own sentences ("That site could not be found") are already written for people
+    if ($detail !== '' && !str_starts_with($detail, 'fetch:') && mb_strlen($detail) < 120) return $detail;
+    if (preg_match('/http (\d{3})/', $detail, $m)) {
+        $code = (int)$m[1];
+        if ($code === 404 || $code === 410) return 'That page doesn’t exist any more. Check the link.';
+        if (in_array($code, [401, 403, 429, 503], true)) {
+            return "That site blocks automatic readers (it answered $code). Try again in a while, or add the recipe by hand.";
+        }
+        return "That site answered with an error ($code). Try again later.";
+    }
+    if (str_contains($detail, 'timeout')) return 'That site took too long to answer. Try again in a minute.';
+    if (str_contains($detail, 'private') || str_contains($detail, 'not allowed')) return 'That link can’t be opened from here.';
+    return 'Could not open that page. Check the link.';
 }
 
 /** The parser's sections -> the shape saveIngredientSections() reads (needs a 'raw' line per ingredient). */
@@ -71,6 +87,7 @@ function importIngredientSections(array $sections): array {
                 'unit'       => $ing['unit'] ?? null,
                 'size'       => null,
                 'ingredient' => $name,
+                'name_en'    => isset($ing['name_en']) ? mb_substr(trim((string)$ing['name_en']), 0, 120) : null,
                 'soft'       => false,
             ];
         }

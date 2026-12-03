@@ -40,7 +40,7 @@ const FALLBACK_DENSITY = [
 function densitySql(): string {
     $cases = '';
     foreach (FALLBACK_DENSITY as $pattern => $density) {
-        $cases .= "\n                    WHEN ri.ingredient_name ~* '" . str_replace("'", "''", $pattern) . "' THEN $density";
+        $cases .= "\n                    WHEN " . nameForFallbackSql() . " ~* '" . str_replace("'", "''", $pattern) . "' THEN $density";
     }
     return "COALESCE(iu.grams_per_ml, CASE$cases\n                END)";
 }
@@ -51,6 +51,8 @@ function densitySql(): string {
  */
 const FALLBACK_PIECE = [
     'spring onion|scallion|salladslök'            => 15,
+    'avocado|avokado'                             => 150,
+    'burger bun|hamburger|hamburgerbröd|bun\\M'  => 60,
     'garlic|vitlök'                               => 5,
     '\\megg|\\mägg'                           => 50,
     'onion|\\mlök'                              => 110,
@@ -63,6 +65,7 @@ const FALLBACK_PIECE = [
     'lemon|citron'                                => 85,
     '\\mlime'                                   => 65,
     'chicken breast|kycklingbröst|kycklingfilé'   => 170,
+    'schnitzel|kotlett|cutlet|chop'               => 125,
     'chicken thigh|kycklinglår'                   => 110,
     'sausage|korv'                                => 60,
     'avocado'                                     => 150,
@@ -82,11 +85,51 @@ const UNIT_GRAMS = [
     'bunch' => 30, 'sprig' => 1, 'knob' => 15,
 ];
 
+/**
+ * The text the fallback lists are checked against: the recipe's own words plus the English name of
+ * the food it's linked to ("Avokador" + "Avocados, raw, all commercial varieties"), so the English
+ * patterns work for recipes in any language. Expects the aliases ri and i.
+ */
+function nameForFallbackSql(): string {
+    return "(ri.ingredient_name || ' ' || COALESCE(i.name_en, ''))";
+}
+
+/**
+ * Weight of a pack ("1 förp vita bönor", "1 pack spinach") when the recipe doesn't say. Only for foods
+ * that nearly always come in the same size; anything else stays uncounted rather than guessed.
+ */
+const PACK_GRAMS = [
+    'tuna|tonfisk'                                                          => 150,
+    'bean|böna|bönor|chickpea|kikärt|lentil|linser|tomato|tomat|passata|corn|majs|coconut|kokos' => 400,
+    'cream|grädde|crème|creme|gräddfil|yogh?urt|kvarg|quark'                => 200,
+    'halloumi|feta|mozzarella'                                              => 200,
+    'spinach|spenat|rucola|arugula|salad|sallad'                            => 65,
+    'puff pastry|smördeg|filodeg'                                           => 300,
+    'tofu'                                                                  => 400,
+];
+
+/** One portion ("4 port ris"), uncooked weight, for the sides recipes count in portions. */
+const PORTION_GRAMS = [
+    'rice|\\mris'                          => 75,
+    'pasta|spaghetti|nudlar|noodle'         => 100,
+    'couscous|bulgur|quinoa'                => 70,
+    'potatis|potato'                        => 200,
+    'bröd|bread'                            => 50,
+];
+
+/** Weight of a whole head: lettuce, garlic, cabbage... Used for the unit 'head' ("1 huvud isbergssallad"). */
+const HEAD_GRAMS = [
+    'garlic|vitlök'                         => 50,
+    'cabbage|kål|broccoli'                  => 600,
+    'cauliflower|blomkål'                   => 600,
+    'lettuce|sallad|romaine|iceberg'        => 450,
+];
+
 /** SQL for the weight of one piece: the database's, else the list above, else NULL. */
 function pieceSql(): string {
     $cases = '';
     foreach (FALLBACK_PIECE as $pattern => $grams) {
-        $cases .= "\n                    WHEN ri.ingredient_name ~* '" . str_replace("'", "''", $pattern) . "' THEN $grams";
+        $cases .= "\n                    WHEN " . nameForFallbackSql() . " ~* '" . str_replace("'", "''", $pattern) . "' THEN $grams";
     }
     return "COALESCE(iu.grams_per_piece, CASE$cases\n                END)";
 }
@@ -114,6 +157,21 @@ function ingredientGramsSql(): string {
     foreach (UNIT_GRAMS as $unit => $grams) {
         $fixed .= "\n                WHEN '$unit' THEN $grams";
     }
+    $head = '';
+    foreach (HEAD_GRAMS as $pattern => $grams) {
+        $head .= " WHEN " . nameForFallbackSql() . " ~* '" . str_replace("'", "''", $pattern) . "' THEN $grams";
+    }
+    $fixed .= "\n                WHEN 'head' THEN CASE$head ELSE 400 END";
+    $pack = '';
+    foreach (PACK_GRAMS as $pattern => $grams) {
+        $pack .= " WHEN " . nameForFallbackSql() . " ~* '" . str_replace("'", "''", $pattern) . "' THEN $grams";
+    }
+    $fixed .= "\n                WHEN 'pack' THEN CASE$pack END";
+    $portion = '';
+    foreach (PORTION_GRAMS as $pattern => $grams) {
+        $portion .= " WHEN " . nameForFallbackSql() . " ~* '" . str_replace("'", "''", $pattern) . "' THEN $grams";
+    }
+    $fixed .= "\n                WHEN 'portion' THEN CASE$portion END";
     return "ri.amount * CASE LOWER(ri.unit)
                 WHEN 'g'    THEN 1
                 WHEN 'kg'   THEN 1000

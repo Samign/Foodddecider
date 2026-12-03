@@ -6,7 +6,9 @@
  *      (USDA Foundation foods and many Open Food Facts products were imported without it).
  *   2. Adds the built-in staple foods (pasta, rice, flour, butter...) and the search index
  *      ingredient_matcher.php uses, so staples are always counted even if the import lacks them.
- *   3. Links every recipe ingredient again with the new matcher, so recipes saved or imported
+ *   3. Translates ingredient names to English with the parser service's model (once per name, kept
+ *      in ingredient_translations), so recipes in Swedish, German... are matched too.
+ *   4. Links every recipe ingredient again with the new matcher, so recipes saved or imported
  *      before it existed get counted too ("Butter" -> "Butter, salted" instead of a shop product).
  *
  * Run (from the project folder):
@@ -15,7 +17,9 @@
  *   --dry-run      show what would change, change nothing
  *   --recipe=12    only that recipe
  *   --quiet        only the summary
+ *   --no-translate skip step 3 (e.g. when the parser service isn't running)
  *   --explain="Pasta shells"   show how one ingredient name gets matched, step by step, and stop
+ *   --explain="vita bönor" --english="white beans, canned"   the same, with an English name
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -25,8 +29,9 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../../../includes/db.php';
 require_once __DIR__ . '/../../../includes/ingredient_matcher.php';
+require_once __DIR__ . '/../../../includes/ingredient_translator.php';
 
-$opts     = getopt('', ['dry-run', 'recipe:', 'quiet', 'explain:']);
+$opts     = getopt('', ['dry-run', 'recipe:', 'quiet', 'explain:', 'english:', 'no-translate']);
 $dryRun   = isset($opts['dry-run']);
 $recipeId = isset($opts['recipe']) ? (int)$opts['recipe'] : null;
 $quiet    = isset($opts['quiet']);
@@ -48,7 +53,13 @@ if (isset($opts['explain'])) {
         $hit = searchUsda($db, $words);
         echo "  search \"$words\": " . ($hit['name'] ?? 'nothing') . "\n";
     }
-    $match = match_ingredient($db, $food);
+    $english = isset($opts['english']) ? (string)$opts['english'] : (cachedTranslations($db, [$food])[$food] ?? null);
+    echo "English name:    " . ($english ?? '(none yet)') . "\n";
+    if ($english !== null) {
+        $es = ingredientSearchWords(cleanIngredientName(englishSearchName($english)), englishSearchName($english));
+        echo "  as English:    {$es['words']}" . ($es['synonym'] ? '  (from the synonym list)' : '') . "\n";
+    }
+    $match = match_ingredient($db, $food, $english);
     if ($match) {
         $row = $db->query("SELECT i.source, i.energy_kcal, i.protein_g, i.carbs_g, i.fat_g, d.grams_per_ml, d.grams_per_piece
                            FROM ingredients i LEFT JOIN ingredient_densities d ON d.id = i.id WHERE i.id = " . (int)$match['id'])->fetch();
@@ -88,9 +99,41 @@ if (!$dryRun) {
     ");
 }
 
-// ── 3. Link recipe ingredients again ─────────────────────────────────────────
+// ── 3. English names ─────────────────────────────────────────────────────────
+ensureTranslationSchema($db);
+if (!$dryRun && !isset($opts['no-translate'])) {
+    $need = $db->prepare("
+        SELECT DISTINCT ON (lower(ingredient_name)) ingredient_name, raw_input
+        FROM recipe_ingredients
+        WHERE ingredient_name_en IS NULL " . ($recipeId ? "AND recipe_id = :recipe" : '') . "
+    ");
+    $need->execute($recipeId ? [':recipe' => $recipeId] : []);
+    $need = $need->fetchAll(PDO::FETCH_ASSOC);
+    $food = fn(string $n) => trim(preg_replace('/[,(].*$/u', '', $n)) ?: $n;
+    $names = array_map(fn($r) => $food($r['ingredient_name']), $need);
+    $lines = array_map(fn($r) => $r['raw_input'] ?: $r['ingredient_name'], $need);
+    $known = cachedTranslations($db, $names);
+    $todo = array_values(array_filter(array_keys($names), fn($i) => !isset($known[$names[$i]])));
+    echo "Ingredient names without an English name: " . count($todo) . ($todo ? " (asking the model, ~30 per call)..." : '') . "\n";
+    $done = 0;
+    foreach (array_chunk($todo, 30) as $chunk) {
+        $got = translateIngredientNames($db, array_map(fn($i) => $names[$i], $chunk), array_map(fn($i) => $lines[$i], $chunk), 120);
+        if (!$got) { echo "  The parser service didn't answer; run again later or use --no-translate.\n"; break; }
+        $done += count($got);
+        if (!$quiet) echo "  translated $done of " . count($todo) . "\n";
+    }
+    // Store the English name on every row that has one now
+    $db->exec("
+        UPDATE recipe_ingredients ri SET ingredient_name_en = t.name_en
+        FROM ingredient_translations t
+        WHERE ri.ingredient_name_en IS NULL
+          AND t.source_name = left(regexp_replace(lower(btrim(regexp_replace(ri.ingredient_name, '[,(].*$', ''))), '\\s+', ' ', 'g'), 200)
+    ");
+}
+
+// ── 4. Link recipe ingredients again ─────────────────────────────────────────
 $sql = "
-    SELECT ri.id, ri.recipe_id, ri.ingredient_name, ri.ingredient_id, i.name_en AS old_name
+    SELECT ri.id, ri.recipe_id, ri.ingredient_name, ri.ingredient_name_en, ri.ingredient_id, i.name_en AS old_name
     FROM recipe_ingredients ri
     LEFT JOIN ingredients i ON i.id = ri.ingredient_id
 " . ($recipeId ? "WHERE ri.recipe_id = :recipe " : '') . "
@@ -107,8 +150,8 @@ foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $total++;
     // Same as saveIngredientSections(): match on the food, not the notes ("Mature cheddar, coarsely grated")
     $name = trim(preg_replace('/[,(].*$/u', '', $row['ingredient_name'])) ?: $row['ingredient_name'];
-    $key  = mb_strtolower($name, 'UTF-8');
-    $cache[$key] ??= match_ingredient($db, $name);
+    $key  = mb_strtolower($name . '|' . ($row['ingredient_name_en'] ?? ''), 'UTF-8');
+    $cache[$key] ??= match_ingredient($db, $name, $row['ingredient_name_en']);
     $match = $cache[$key];
     $newId = $match['id'] ?? null;
 
@@ -119,7 +162,7 @@ foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $row) {
     if (!$quiet) {
         printf("  recipe %-5d %-34s %s  ->  %s\n",
             $row['recipe_id'],
-            mb_strimwidth($row['ingredient_name'], 0, 34, '…'),
+            mb_strimwidth($row['ingredient_name'] . ($row['ingredient_name_en'] ? " ({$row['ingredient_name_en']})" : ''), 0, 34, '…'),
             $row['old_name'] ?? '(nothing)',
             $match['name'] ?? '(nothing)');
     }

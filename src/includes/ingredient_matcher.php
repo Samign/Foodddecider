@@ -26,12 +26,18 @@
  * Keys are regexes run on the cleaned, lowercase name.
  */
 const INGREDIENT_SYNONYMS = [
+    // Names that contain another food's name: these go first ("apple cider vinegar" is not apples)
+    '\b(apple )?cider vinegar|äppelcidervinäger'                               => 'vinegar cider',
+    '\bcoconut milk|kokosmjölk'                                                => 'coconut milk canned',
+    '\bpeanut butter|jordnötssmör'                                             => 'peanut butter smooth',
+
     // Flour, starch, baking
     '\bself[- ]?raising flour|self[- ]?rising flour|självjäsande'             => 'flour wheat self-rising',
     '\b(strong|bread) (white )?flour|vetemjöl special'                         => 'flour wheat bread',
     '\b(wholemeal|whole ?wheat|wholegrain|whole grain|graham) flour|grahamsmjöl|fullkornsvetemjöl' => 'flour wheat whole-grain',
     '\brye flour|rågmjöl'                                                      => 'rye flour',
     '\bcorn ?flour|cornstarch|corn starch|maizena|majsstärkelse|potatismjöl|potato starch' => 'cornstarch',
+    '\b(almond flour|ground almonds|almond meal)|mandelmjöl'                  => 'nuts almonds',
     '\b(plain|all[- ]?purpose|white|wheat)? ?flour\b|vetemjöl|\bmjöl\b'      => 'flour wheat all-purpose',
     '\bbaking powder|bakpulver'                                                => 'leavening baking powder',
     '\bbicarbonate of soda|baking soda|bikarbonat'                             => 'leavening baking soda',
@@ -41,6 +47,10 @@ const INGREDIENT_SYNONYMS = [
     '\b(icing|powdered|confectioners) sugar|florsocker'                        => 'sugars powdered',
     '\b(light |dark |soft )?brown sugar|muscovado|demerara|farinsocker|rörsocker' => 'sugars brown',
     '\b(caster|castor|granulated|white|golden caster)? ?sugar\b|\bsocker\b|strösocker' => 'sugars granulated',
+    '\b(almond paste|marzipan)|mandelmassa|marsipan'                          => 'nuts almond paste',
+    '\bvanilla sugar|vaniljsocker'                                             => 'sugars granulated',
+    '\b(milk chocolate)|mjölkchoklad'                                          => 'candies milk chocolate',
+    '\b(white chocolate)|vit choklad'                                          => 'candies white chocolate',
     '\bmaple syrup|lönnsirap'                                                  => 'syrups maple',
     '\bgolden syrup|ljus sirap'                                                => 'syrups table blends',
     '\bvanilla (extract|essence)|vaniljextrakt'                                => 'vanilla extract',
@@ -63,8 +73,8 @@ const INGREDIENT_SYNONYMS = [
     '\b(whole |full[- ]fat |fresh )?milk\b|\bmjölk\b|standardmjölk'           => 'milk whole 3.25 milkfat',
     '\bunsalted butter|osaltat smör'                                           => 'butter without salt',
     '\b(salted )?butter\b|\bsmör\b'                                            => 'butter',
-    '\begg yolks?|äggulor?'                                                    => 'egg yolk raw fresh',
-    '\begg whites?|äggvitor?'                                                  => 'egg white raw fresh',
+    '\begg yolks?|äggul(a|or)'                                                    => 'egg yolk raw fresh',
+    '\begg whites?|äggvit(a|or)'                                                  => 'egg white raw fresh',
     '\beggs?\b|\bägg\b'                                                        => 'egg whole raw fresh',
     '\bparmigiano( reggiano)?|parmesan|grana padano|parmesanost'               => 'cheese parmesan hard',
     '\bmozzarella'                                                             => 'cheese mozzarella whole milk',
@@ -79,6 +89,8 @@ const INGREDIENT_SYNONYMS = [
     '\b(cheddar|red leicester|double gloucester|grated cheese|riven ost|\bost\b|hushållsost|prästost|västerbottensost|gouda|edam)' => 'cheese cheddar',
 
     // Oils and fats
+    // "tomater i olja" is tomatoes, not oil: these come before the oils
+    '\bsun[- ]?dried tomato(es)?|soltorkade tomater|semitorkade tomater'      => 'tomatoes sun-dried packed in oil drained',
     '\b(extra[- ]virgin )?olive oil|olivolja'                                  => 'oil olive salad cooking',
     '\b(sunflower) oil|solrosolja'                                             => 'oil sunflower',
     '\bcoconut oil|kokosolja'                                                  => 'oil coconut',
@@ -86,10 +98,13 @@ const INGREDIENT_SYNONYMS = [
     '\b(vegetable|rapeseed|canola|neutral|cooking|frying) oil|rapsolja|matolja|\boil\b|\bolja\b' => 'oil canola',
 
     // Meat and fish
+    '\b(pork )?(schnitzels?|cutlets?|chops?|loin)\b|fläskschnitzel|schnitzlar|schnitzel|kotlett|fläskfilé|pork tenderloin' => 'pork fresh loin center chops boneless raw',
     '\b(beef mince|minced beef|ground beef|lean mince|\bmince\b|nötfärs|köttfärs|blandfärs)' => 'beef ground 80 lean raw',
     '\b(pork mince|minced pork|ground pork|fläskfärs)'                         => 'pork fresh ground raw',
     '\b(turkey mince|minced turkey|ground turkey)'                             => 'turkey ground raw',
     '\bchicken (breasts?|fillets?|breast fillets?)|kycklingbröst|kycklingfilé' => 'chicken broilers fryers breast meat only raw',
+    '\b(chicken )?drumsticks?|kycklingklubb|kycklingben'                       => 'chicken broilers fryers drumstick meat skin raw',
+    '\b(chicken )?wings?|kycklingvingar'                                       => 'chicken broilers fryers wing meat skin raw',
     '\bchicken thighs?|kycklinglår'                                            => 'chicken broilers fryers thigh meat only raw',
     '\b(whole )?chicken\b|\bkyckling\b'                                        => 'chicken broilers fryers meat skin raw',
     '\b(streaky |smoked |back )?bacon|lardons|pancetta|\bbacon'                => 'pork cured bacon raw',
@@ -116,6 +131,10 @@ const INGREDIENT_SYNONYMS = [
     '\b(aubergines?|eggplants?)'                                               => 'eggplant raw',
     '\b(red|yellow|orange) (bell )?peppers?|röd paprika|gul paprika'          => 'peppers sweet red raw',
     '\bgreen (bell )?peppers?|grön paprika'                                    => 'peppers sweet green raw',
+    '\b(chil[il]i ?flakes|red pepper flakes|crushed red pepper|cayenne)|chiliflakes|chilliflakes|cayennepeppar|chilipulver' => 'spices pepper red cayenne',
+    '\bthyme|timjan'                                                          => 'spices thyme dried',
+    '\brosemary|rosmarin'                                                     => 'spices rosemary dried',
+    '\b(dried )?oregano'                                                      => 'spices oregano dried',
     '\bblack pepper|svartpeppar|\bpepper\b|\bpeppar\b'                         => 'spices pepper black',
     '\bground coriander|coriander seeds?|korianderfrö|mald koriander'          => 'spices coriander seed',
     '\b(fresh )?(coriander|cilantro)|\bkoriander'                              => 'coriander cilantro leaves raw',
@@ -150,16 +169,27 @@ const INGREDIENT_SYNONYMS = [
     '\bcouscous'                                                               => 'couscous dry',
     '\bquinoa'                                                                 => 'quinoa uncooked',
     '\b(red |green |puy )?lentils|linser'                                      => 'lentils raw',
+    '\b(haricots? verts?|green beans|french beans|string beans)|gröna bönor|brytbönor|haricots? verts?' => 'beans snap green raw',
+    '\b(wax beans|yellow beans)|vaxbönor'                                      => 'beans snap yellow raw',
+    '\bcapers|kapris'                                                         => 'capers canned',
+    '\b(dried|dry) (white|cannellini|haricot|navy) beans|torkade vita bönor'   => 'beans white mature seeds raw',
+    '\b(white|cannellini|haricot|navy|butter) beans|vita bönor|cannellinibönor|smörbönor' => 'beans white mature seeds canned',
+    '\b(burger|hamburger|brioche) buns?|hamburgerbröd'                        => 'rolls hamburger hotdog plain',
+    '\b(iceberg|romaine|cos|little gem)( lettuce)?|isbergssallad|romansallad' => 'lettuce iceberg raw',
+    '\blettuce|\bsallad\b|salladsblad'                                      => 'lettuce green leaf raw',
+    '\bsesame seeds|sesamfrön'                                                => 'seeds sesame whole dried',
+    '\bsmoked paprika|rökt paprikapulver|paprikapulver|\bpaprika powder'     => 'spices paprika',
+    '\bcumin|spiskummin'                                                      => 'spices cumin seed',
     '\bchick ?peas|kikärtor'                                                   => 'chickpeas garbanzo mature seeds canned',
     '\b(kidney beans|kidneybönor)'                                             => 'beans kidney red mature seeds canned',
     '\b(black beans|svarta bönor)'                                             => 'beans black mature seeds canned',
     '\bchicken (stock|broth)|hönsbuljong|kycklingbuljong|kycklingfond'          => 'soup stock chicken home-prepared',
     '\bbeef (stock|broth)|köttbuljong|oxbuljong'                               => 'soup stock beef home-prepared',
     '\b(vegetable )?(stock|broth|bouillon)|grönsaksbuljong|\bbuljong|\bfond\b' => 'soup vegetable broth ready serve',
-    '\bsoy sauce|soja'                                                         => 'soy sauce made soy wheat shoyu',
+    '\bsoy sauce|soja|sojasås'                                                         => 'soy sauce made soy wheat shoyu',
     '\bhoney|honung'                                                           => 'honey',
     '\bpeanut butter|jordnötssmör'                                             => 'peanut butter smooth',
-    '\b(white wine )?vinegar|vinäger|ättika'                                   => 'vinegar distilled',
+    '\b(white wine )?vinegar|vinäger|ättik'                                   => 'vinegar distilled',
     '\bdijon mustard|english mustard|wholegrain mustard|\bmustard|senap'       => 'mustard prepared yellow',
     '\bmayonnaise|majonnäs'                                                    => 'salad dressing mayonnaise regular',
     '\bketchup'                                                                => 'catsup',
@@ -339,7 +369,34 @@ function searchUsda(PDO $db, string $words): ?array {
  * The ingredients row for a recipe ingredient, or null when nothing fits well.
  * @return array{id:int, name:string}|null
  */
-function match_ingredient(PDO $db, string $ingredient): ?array {
+function match_ingredient(PDO $db, string $ingredient, ?string $english = null): ?array {
+    // The English name (from the import's translation step, or ingredient_translator.php) is tried
+    // first: the synonym list and USDA's names are English, so this works for recipes in any language.
+    // But when our own word list knows the original name ("kycklingklubbor", "vita bönor"), that wins:
+    // the list is checked by hand, the model's translation is a guess.
+    $english = trim((string)$english);
+    $knownWord = ingredientSearchWords(cleanIngredientName($ingredient), $ingredient)['synonym'];
+    if (!$knownWord && $english !== '' && mb_strtolower($english, 'UTF-8') !== mb_strtolower(trim($ingredient), 'UTF-8')) {
+        if ($hit = matchOneName($db, englishSearchName($english))) return $hit;
+    }
+    if ($hit = matchOneName($db, $ingredient)) return $hit;
+    return ($knownWord && $english !== '') ? matchOneName($db, englishSearchName($english)) : null;
+}
+
+/**
+ * "white beans, canned" -> "canned white beans": the translation puts the form after a comma, and the
+ * cleaner drops everything after a comma (that's usually "finely chopped"). The form matters for nutrition.
+ */
+function englishSearchName(string $english): string {
+    $english = mb_strtolower(trim($english), 'UTF-8');
+    if (preg_match('/^([^,]+),\s*(.+)$/u', $english, $m)
+        && preg_match_all('/\b(canned|dried|dry|smoked|frozen|cooked|fresh|ground|raw|roasted|low fat|light|whole grain|wholemeal)\b/u', $m[2], $forms)) {
+        return implode(' ', $forms[1]) . ' ' . $m[1];
+    }
+    return $english;
+}
+
+function matchOneName(PDO $db, string $ingredient): ?array {
     $cleaned = cleanIngredientName($ingredient);
     if ($cleaned === '' && trim($ingredient) === '') return null;
 
