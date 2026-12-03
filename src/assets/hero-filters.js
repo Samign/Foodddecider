@@ -1,11 +1,13 @@
 // assets/hero-filters.js
 //
-// The quick filters on the home page (From / How long / What kind / I have / Tags).
-// They don't fetch anything themselves: each chip writes into #filter-form, the same
-// form the "Ingredients and nutrition" modal uses, and then submits it. recipes.js
-// stays the one place that loads recipes, and both UIs always agree.
+// The filters on the home page (whose recipes, time, meal, fridge, tags, and calories and
+// protein behind "More choices").
+// They don't fetch anything themselves: each chip writes into #filter-form (a hidden form
+// that holds the filter state) and then submits it, so recipes.js stays the one place
+// that loads recipes. The calorie and protein sliders are fields of that form through
+// their form="filter-form" attribute.
 
-import { toggleTag, isTagSelected } from './tags.js';
+import { toggleTag, isTagSelected, getSelectedTagLabels } from './tags.js';
 import { escapeHtml } from './recipe-cards.js';
 
 const SCOPES = {                       // active category button -> wording key in the PHP data- attributes
@@ -28,7 +30,10 @@ export function init(element) {
     bindCourses();
     bindIngredients();
     bindTags();
+    bindNutrition();
     bindScope();
+
+    hero.querySelector('#clear-filters')?.addEventListener('click', () => form.reset());
 
     form.addEventListener('reset', () => setTimeout(syncAll, 0));   // the modal's "Clear filters"
     document.addEventListener('recipesLoaded', e => {
@@ -220,20 +225,51 @@ function syncIngredients() {
     }
 }
 
-// ── Tags: featured tags as chips, "More tags" opens a searchable list ────────
+// ── Calories and protein: behind "More choices"; apply when a slider is let go ──
+
+function bindNutrition() {
+    const btn = hero.querySelector('#more-choices-btn');
+    const rowEl = hero.querySelector('#more-choices');
+    btn?.addEventListener('click', () => {
+        rowEl.hidden = !rowEl.hidden;
+        btn.setAttribute('aria-expanded', String(!rowEl.hidden));
+        btn.textContent = rowEl.hidden ? 'More choices' : 'Fewer choices';
+    });
+
+    let timer = 0;
+    hero.querySelector('.nutrition-filters')?.addEventListener('change', () => {
+        clearTimeout(timer);
+        timer = setTimeout(apply, DEBOUNCE_MS);
+    });
+}
+
+// ── Tags: popular tags always shown, plus a search box for the rest ──────────
 
 function bindTags() {
     const row = hero.querySelector('#r-tags');
     const pop = hero.querySelector('#pop');
+    const more = hero.querySelector('#more-tags');
     const search = hero.querySelector('#tq');
     const results = hero.querySelector('#tl');
     let featured = [];
+
+    // The row shows the 5 popular tags plus every tag that is switched on, so a tag
+    // picked from the search stays visible after the search box is cleared.
+    renderTagRow = () => {
+        const shown = featured.slice(0, 5).map(t => t.name);
+        const lower = new Set(shown.map(n => n.toLowerCase()));
+        const extra = getSelectedTagLabels().filter(n => !lower.has(n.toLowerCase()));
+        const wanted = [...shown, ...extra];
+        const current = [...row.querySelectorAll('[data-tag]')].map(c => c.dataset.tag);
+        if (wanted.join('\u0000') !== current.join('\u0000')) {
+            row.replaceChildren(...wanted.map(name => chip(name, { tag: name })));
+        }
+    };
 
     fetch('/api/get_tags.php')
         .then(r => r.json())
         .then(tags => {
             featured = tags.map(t => ({ name: t.name }));
-            row.replaceChildren(...featured.slice(0, 5).map(t => chip(t.name, { tag: t.name })));
             syncTags();
         })
         .catch(() => {});
@@ -246,8 +282,9 @@ function bindTags() {
         apply();
     });
 
-    hero.querySelector('#more-tags')?.addEventListener('click', () => {
+    more?.addEventListener('click', () => {
         pop.hidden = !pop.hidden;
+        more.setAttribute('aria-expanded', String(!pop.hidden));
         if (!pop.hidden) { renderTagResults(featured); search.focus(); }
     });
 
@@ -281,7 +318,10 @@ function bindTags() {
     }
 }
 
+let renderTagRow = () => {};
+
 function syncTags() {
+    renderTagRow();
     hero.querySelectorAll('[data-tag]').forEach(c => press(c, isTagSelected(c.dataset.tag)));
 }
 
@@ -324,7 +364,7 @@ function showCount(n) {
     const key = scopeKey();
     const count = document.getElementById('count');
     const sub = document.getElementById('csub');
-    if (count) count.textContent = `${n}${n >= 20 ? '+' : ''} ${n === 1 ? 'recipe' : 'recipes'} ${count.dataset[key] ?? ''}`;
+    if (count) count.textContent = `${n}${n >= 20 ? '+' : ''} ${n === 1 ? 'Recipe' : 'Recipes'} ${count.dataset[key] ?? ''}`;
     if (sub) sub.textContent = sub.dataset[key] ?? '';
 }
 

@@ -29,7 +29,7 @@ function getHeadAssets()
     <script src="/assets/theme-init.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400..800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght,SOFT,WONK@9..144,400..800,0..100,0..1&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/assets/style.css">
     <?php
 }
@@ -173,16 +173,18 @@ function getDecider()
     $scope = $user ? 'mine' : 'all';
     ?>
     <section class="hero">
-        <div>
+        <div class="hero-head">
             <h1>What are we eating today?</h1>
-            <p>Narrow it down, or let us choose for you.</p>
+            <p>Tap a few things below, or let us choose for you.</p>
         </div>
         <div class="decide">
-            <div>
+            <div class="decide-text">
                 <b>Feeling indecisive?</b>
                 <p>We’ll pick from your matches</p>
             </div>
-            <button type="button" class="plate" id="random-button"><span>Decide for me</span></button>
+            <button type="button" class="decide-btn" id="random-button">
+                <span>Decide<br>for me</span>
+            </button>
         </div>
 
         <section class="panel" aria-label="Filters">
@@ -190,7 +192,7 @@ function getDecider()
                 <div class="chips" id="r-from">
                     <div class="seg recipe-category-buttons" role="group" aria-label="Whose recipes">
                         <?php if ($user): ?>
-                            <button type="button" class="nav-buttons" id="all-recipes">All</button>
+                            <button type="button" class="nav-buttons" id="all-recipes">Everyone’s</button>
                             <button type="button" class="nav-buttons active" id="personal-recipes">My kitchen</button>
                             <button type="button" class="nav-buttons" id="friends-recipes">Following</button>
                         <?php endif; ?>
@@ -199,12 +201,12 @@ function getDecider()
                     <?php if ($user): ?>
                         <button type="button" class="chip" id="go-to-chip" aria-pressed="false">Only my go-tos</button>
                     <?php endif; ?>
-                    <p class="hint<?= $scope === 'all' ? ' d' : '' ?>" id="scope-hint"
-                       data-any="Everything: your recipes, people you follow and the community."
+                    <p class="hint" id="scope-hint"
+                       data-any="Yours, people you follow, and the community."
                        data-mine="Recipes you’ve saved or written."
                        data-follow="Recipes from people you follow."
-                       data-all="Browsing public recipes shared by other people on FoodDecider."><?= $scope === 'all'
-                        ? 'Browsing public recipes shared by other people on FoodDecider.'
+                       data-all="Public recipes from the community."><?= $scope === 'all'
+                        ? 'Public recipes from the community.'
                         : 'Recipes you’ve saved or written.' ?></p>
                 </div>
             </div>
@@ -231,22 +233,61 @@ function getDecider()
                     </div>
                     <button type="button" class="chip" id="ing-all" aria-pressed="false" hidden>Must use all of them</button>
                     <div class="ing-search">
-                        <input class="in-t" id="iq" type="text" autocomplete="off" placeholder="Add what you have" aria-label="Add an ingredient you have">
+                        <input class="in-t" id="iq" type="text" autocomplete="off" placeholder="Add what’s in your kitchen, like tofu" aria-label="Add an ingredient you have">
                         <div class="autocomplete-list"></div>
                     </div>
-                    <p class="hint">Pick what you have and we’ll show what you can make. Closest matches come first.</p>
                 </div>
             </div>
             <div class="row"><b>Tags</b>
-                <div class="chips">
-                    <span class="chips" id="r-tags" style="display:contents"></span>
-                    <button type="button" class="chip more" id="more-tags">More tags</button>
-                    <button type="button" class="chip more" id="filter-button">Ingredients and nutrition</button>
+                <div>
+                    <div class="chips">
+                        <span class="chips" id="r-tags" style="display:contents"></span>
+                        <button type="button" class="chip more" id="more-tags" aria-expanded="false" aria-controls="pop">More tags</button>
+                    </div>
+                    <div class="tag-find" id="pop" hidden>
+                        <input class="in-t" id="tq" type="search" placeholder="Find a tag, like spicy or one-pot" aria-label="Find a tag">
+                        <div class="chips" id="tl"></div>
+                    </div>
                 </div>
-                <div class="pop" id="pop" hidden>
-                    <input id="tq" type="search" placeholder="Find a tag, like spicy or one-pot" aria-label="Find a tag">
-                    <div class="chips" id="tl"></div>
+            </div>
+            <div class="row" id="more-choices" hidden><b>Nutrition</b>
+                <div class="nutrition-filters">
+                    <div class="range-filter">
+                        <div class="range-header">
+                            <span>Calories <small>per serving</small></span>
+                            <div class="range-numbers">
+                                <input form="filter-form" type="number" class="num-min" name="min_kcal" min="0" step="1" placeholder="0" aria-label="Minimum calories">
+                                <span>–</span>
+                                <input form="filter-form" type="number" class="num-max" name="max_kcal" min="0" step="1" placeholder="1500+" aria-label="Maximum calories">
+                                <span>kcal</span>
+                            </div>
+                        </div>
+                        <div class="range-slider">
+                            <input form="filter-form" type="range" class="range-min" min="0" max="1500" step="10" value="0" aria-label="Minimum calories slider">
+                            <input form="filter-form" type="range" class="range-max" min="0" max="1500" step="10" value="1500" aria-label="Maximum calories slider">
+                        </div>
+                    </div>
+                    <div class="range-filter">
+                        <div class="range-header">
+                            <span>Protein <small>per serving</small></span>
+                            <div class="range-numbers">
+                                <input form="filter-form" type="number" class="num-min" name="min_protein" min="0" step="1" placeholder="0" aria-label="Minimum protein">
+                                <span>–</span>
+                                <input form="filter-form" type="number" class="num-max" name="max_protein" min="0" step="1" placeholder="100+" aria-label="Maximum protein">
+                                <span>g</span>
+                            </div>
+                        </div>
+                        <div class="range-slider">
+                            <input form="filter-form" type="range" class="range-min" min="0" max="100" step="1" value="0" aria-label="Minimum protein slider">
+                            <input form="filter-form" type="range" class="range-max" min="0" max="100" step="1" value="100" aria-label="Maximum protein slider">
+                        </div>
+                    </div>
                 </div>
+            </div>
+            <div class="panel-foot">
+                <p>Pick what’s in the fridge and we’ll show what you can make, best matches first.</p>
+                <button type="button" class="link-btn" id="more-choices-btn" aria-expanded="false" aria-controls="more-choices">More choices</button>
+                <button type="button" class="link-btn quiet" id="clear-filters">Clear all</button>
             </div>
         </section>
     </section>
@@ -420,7 +461,9 @@ function getLoginModal()
 function getFilterMenu()
 {
     ?>
-    <div class="modal hidden" id="filter-menu">
+    <!-- Holds the filter state that the home page filters write into (assets/hero-filters.js).
+         Every filter is shown in the hero now, so this is never opened. -->
+    <div class="modal hidden" id="filter-menu" aria-hidden="true">
         <span class="close-button">&times;</span>
         <form id="filter-form">
             <fieldset>
@@ -471,38 +514,6 @@ function getFilterMenu()
                     <div>
                         <label for="include_cook_time">Include cook time?</label>
                         <input type="checkbox" name="include_cook_time" id="include_cook_time">
-                    </div>
-                </div>
-                
-                <div class="range-filter">
-                    <div class="range-header">
-                        <span>Calories <small>per serving</small></span>
-                        <div class="range-numbers">
-                            <input type="number" class="num-min" name="min_kcal" min="0" step="1" placeholder="0" aria-label="Minimum calories">
-                            <span>–</span>
-                            <input type="number" class="num-max" name="max_kcal" min="0" step="1" placeholder="1500+" aria-label="Maximum calories">
-                            <span>kcal</span>
-                        </div>
-                    </div>
-                    <div class="range-slider">
-                        <input type="range" class="range-min" min="0" max="1500" step="10" value="0" aria-label="Minimum calories slider">
-                        <input type="range" class="range-max" min="0" max="1500" step="10" value="1500" aria-label="Maximum calories slider">
-                    </div>
-                </div>
-                            
-                <div class="range-filter">
-                    <div class="range-header">
-                        <span>Protein <small>per serving</small></span>
-                        <div class="range-numbers">
-                            <input type="number" class="num-min" name="min_protein" min="0" step="1" placeholder="0" aria-label="Minimum protein">
-                            <span>–</span>
-                            <input type="number" class="num-max" name="max_protein" min="0" step="1" placeholder="100+" aria-label="Maximum protein">
-                            <span>g</span>
-                        </div>
-                    </div>
-                    <div class="range-slider">
-                        <input type="range" class="range-min" min="0" max="100" step="1" value="0" aria-label="Minimum protein slider">
-                        <input type="range" class="range-max" min="0" max="100" step="1" value="100" aria-label="Maximum protein slider">
                     </div>
                 </div>
                 

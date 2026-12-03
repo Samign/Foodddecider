@@ -33,6 +33,11 @@ export function getSelectedTags() {
     return [...selectedTags.keys()];
 }
 
+/** The labels of the selected tags, as the user picked them. */
+export function getSelectedTagLabels() {
+    return [...selectedTags.values()];
+}
+
 export function clearTags() {
     selectedTags.clear();
     cancelSuggestions();

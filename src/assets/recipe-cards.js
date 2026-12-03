@@ -63,21 +63,18 @@ function getTagsHtml(recipe) {
         : '';
 }
 
-// kcal and protein per serving (recipe_fetcher.php); left out when no ingredient could be counted
-function getMacrosHtml(recipe) {
-    const kcal = Number(recipe.kcal_per_serving);
-    if (!(kcal > 0)) return '';
-    const protein = Number(recipe.protein_per_serving);
-    return `<p class="card-macros" aria-label="Per serving">
-        <span class="nut kcal">${Math.round(kcal)} kcal</span>
-        ${protein > 0 ? `<span class="nut protein">${Math.round(protein)} g protein</span>` : ''}
-    </p>`;
-}
-
 // Only present when the "I have" filter is on (recipe_fetcher.php adds the columns)
 function getMatchHtml(recipe) {
     if (recipe.ingredient_matches == null || !recipe.ingredient_total) return '';
     return `<p class="card-have">You have ${Number(recipe.ingredient_matches)} of ${Number(recipe.ingredient_total)} ingredients</p>`;
+}
+
+// "640 kcal · 21 g protein" per serving; nothing when the recipe has no data
+function getMacrosHtml(recipe) {
+    if (recipe.kcal_per_serving == null || Number(recipe.kcal_per_serving) <= 0) return '';
+    const protein = recipe.protein_per_serving != null
+        ? `<span class="m-protein"><b>${Math.round(Number(recipe.protein_per_serving))} g</b> protein</span>` : '';
+    return `<p class="card-macros" title="Per serving"><span class="m-kcal"><b>${Math.round(Number(recipe.kcal_per_serving))}</b> kcal</span>${protein}</p>`;
 }
 
 export function getRecipeHtml(recipe) {
@@ -87,17 +84,16 @@ export function getRecipeHtml(recipe) {
 
     return `
         <div class="recipe-card" data-id="${Number(recipe.id)}" data-course="${escapeHtml(course)}" tabindex="0" aria-label="${escapeHtml(recipe.title)}">
-            ${recipe.is_owner ? '' : `<img class="owner-image" src="${ownerAvatar}" data-fallback="${ownerFull}" alt="${escapeHtml(recipe.owner_username)}" title="by ${escapeHtml(recipe.owner_username)}" loading="lazy">`}
-            <div class="recipe-image-container">${getRecipeImage(recipe, '_600')}</div>
-            <div class="recipe-content">
-                <div class="card-meta">
-                    <span>${formatMinutes(recipe.total_time_minutes)}</span>
-                    <span>${escapeHtml(capitalize(course))}</span>
-                </div>
-                <h3>${escapeHtml(recipe.title)}</h3>
+            <div class="recipe-image-container">
+                ${getRecipeImage(recipe, '_600')}
                 ${recipe.is_owner ? '' : `<button type="button" class="saves ${recipe.is_saved ? 'filled' : ''}" aria-pressed="${Boolean(recipe.is_saved)}" aria-label="Save ${escapeHtml(recipe.title)}" title="Save"><span class="material-symbols-outlined bookmark-icon">bookmark</span></button>`}
-                ${getMacrosHtml(recipe)}
+                ${recipe.is_owner ? '' : `<img class="owner-image" src="${ownerAvatar}" data-fallback="${ownerFull}" alt="${escapeHtml(recipe.owner_username)}" title="by ${escapeHtml(recipe.owner_username)}" loading="lazy">`}
+            </div>
+            <div class="recipe-content">
+                <p class="card-meta"><strong>${formatMinutes(recipe.total_time_minutes)}</strong>${course ? ` · ${escapeHtml(capitalize(course))}` : ''}</p>
+                <h3>${escapeHtml(recipe.title)}</h3>
                 ${getMatchHtml(recipe)}
+                ${getMacrosHtml(recipe)}
                 ${getTagsHtml(recipe)}
             </div>
         </div>`;
@@ -113,13 +109,13 @@ export function getPickHtml(recipe, poolSize = null) {
         <div class="pick" data-course="${escapeHtml(getCourseName(recipe))}">
             <div class="pick-image">${getRecipeImage(recipe, '_600')}</div>
             <div class="in">
-                <span class="pk">Picked for you</span>
+                <span class="pk">How about…</span>
                 <h2>${escapeHtml(recipe.title)}</h2>
                 <p class="meta">${facts.map(f => `<span>${escapeHtml(f)}</span>`).join('')}</p>
                 ${recipe.description ? `<p class="pick-desc">${escapeHtml(recipe.description)}</p>` : ''}
                 <div class="act">
-                    <button type="button" class="btn p pick-cook" data-id="${Number(recipe.id)}">Cook this</button>
-                    <button type="button" class="btn pick-another">Another one</button>
+                    <button type="button" class="btn p pick-cook" data-id="${Number(recipe.id)}">Yes, cook this</button>
+                    <button type="button" class="btn pick-another">Hmm, another one</button>
                 </div>
             </div>
         </div>`;
