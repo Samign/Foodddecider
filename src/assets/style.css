@@ -2457,3 +2457,18 @@ button.saves:hover { background-color: var(--card); border-color: transparent; c
     .recipe-card:hover .recipe-image-container > * { transform: none !important; }
     #add-choice, #add-from-url-modal, #add-menu { animation: none !important; }
 }
+/* ── Add recipe: "Where it's from", a website or a book ── */
+.origin { display: grid; gap: .5rem; }
+.origin-choice { display: inline-flex; gap: .35rem; }
+.origin-choice label { cursor: pointer; }
+.origin-choice input { position: absolute; opacity: 0; pointer-events: none; }
+.origin-choice span {
+    display: inline-block; padding: .3rem .9rem; border: 1.5px solid var(--chip-line); border-radius: 99px;
+    background: var(--card); color: var(--ink); font: 500 .88rem var(--sans);
+}
+.origin-choice input:checked + span { background: var(--dill-fill); border-color: var(--dill-fill); color: var(--on-dill); }
+.origin-choice input:focus-visible + span { outline: 2px solid var(--berry); outline-offset: 2px; }
+.origin-book { display: grid; grid-template-columns: 1fr 6rem; gap: .5rem; }
+.origin-book #book_title { grid-column: 1 / -1; }
+.origin-link[hidden], .origin-book[hidden] { display: none; }
+.recipe-source-book { font-style: italic; }

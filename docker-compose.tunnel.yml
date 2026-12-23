@@ -9,7 +9,7 @@
 
 services:
   cloudflared:
-    image: cloudflare/cloudflared:2024.12.2
+    image: cloudflare/cloudflared:latest
     container_name: recipe_tunnel
     restart: unless-stopped
     command: tunnel --no-autoupdate run

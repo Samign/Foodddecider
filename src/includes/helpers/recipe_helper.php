@@ -46,11 +46,55 @@ function wholeNumberOrNull($value): ?int {
     return max(0, (int)$value);
 }
 
+/** Adds the cookbook columns (book_title, book_page) once on databases made before they existed. */
+function ensureBookColumns(PDO $db): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $has = $db->query("
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'recipes' AND column_name = 'book_title'
+        ")->fetchColumn();
+        if (!$has) {
+            $db->exec("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS book_title VARCHAR(255)");
+            $db->exec("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS book_page VARCHAR(20)");
+        }
+    } catch (PDOException $e) {
+        error_log('ensureBookColumns: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Where the recipe is from, as the form sent it: a website (link) or a book (title, author, page).
+ * Only one of the two is kept, so switching from "Book" back to "Website" clears the book and the other way round.
+ * Returns ['link', 'book_title', 'book_author', 'book_page'], unused ones null.
+ */
+function recipeOrigin(array $input): array {
+    $clean = fn($v, $max) => ($v = trim(preg_replace('/\s+/u', ' ', (string)$v))) === '' ? null : mb_substr($v, 0, $max);
+    $bookTitle = $clean($input['book_title'] ?? '', 255);
+
+    if (($input['origin'] ?? 'link') === 'book' && $bookTitle !== null) {
+        return [
+            'link'        => null,
+            'book_title'  => $bookTitle,
+            'book_author' => $clean($input['book_author'] ?? '', 255),
+            'book_page'   => $clean(preg_replace('/^(p|s|pp|sid|page|sida)\.?\s*/iu', '', (string)($input['book_page'] ?? '')), 20),
+        ];
+    }
+    return ['link' => $clean($input['link'] ?? '', 2000), 'book_title' => null, 'book_author' => null, 'book_page' => null];
+}
+
 function fetchRecipeInput() {
     return [
         'name' => $_POST['name'] ?? '',
         'description' => $_POST['description'] ?? '',
         'link' => $_POST['link'] ?? '',
+        // "link" (a website) or "book"; the book fields are only used with "book"
+        'origin' => ($_POST['origin'] ?? 'link') === 'book' ? 'book' : 'link',
+        'book_title' => $_POST['book_title'] ?? '',
+        'book_author' => $_POST['book_author'] ?? '',
+        'book_page' => $_POST['book_page'] ?? '',
         'public' => $_POST['public'] ?? '0',
         'course' => $_POST['course'] ?? '4',
         // Prep is optional: the form sends only a total (as `cook`) unless "Split into prep and cook" is on
@@ -188,6 +232,28 @@ function saveStepSections(PDO $db, int $recipeId, array $stepSections): void {
     }
 }
 
+/** Every plain-text line in the sections -> the same shape as an imported ingredient (one call for all). */
+function parseTypedIngredients(array $sections): array {
+    require_once __DIR__ . '/../ingredient_lines.php';
+    $typed = [];
+    foreach ($sections as $s => $section) {
+        foreach ((array)($section['ingredients'] ?? []) as $i => $ing) {
+            if (is_string($ing) && trim($ing) !== '') $typed[] = [$s, $i, $ing];
+        }
+    }
+    if (!$typed) return $sections;
+
+    $parsed = parseIngredientLines(array_column($typed, 2));
+    foreach ($typed as $k => [$s, $i, $line]) {
+        $p = $parsed[$k] ?? null;
+        $sections[$s]['ingredients'][$i] = $p
+            ? ['raw' => trim($line), 'ingredient' => $p['ingredient'], 'amount' => $p['amount'],
+               'unit' => $p['unit'], 'notes' => $p['notes'] ?? null]
+            : $line;
+    }
+    return $sections;
+}
+
 function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSections): void {
     $db->prepare("DELETE FROM recipe_ingredients WHERE recipe_id = :recipe_id")
        ->execute([':recipe_id' => $recipeId]);
@@ -197,6 +263,10 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
     if (empty($ingredientSections)) {
         return;
     }
+
+    // Lines typed in the form arrive as plain text ("1 1/4 dl grädde"): read amount, unit and name
+    // from them, or nutrition has nothing to count (see includes/ingredient_lines.php)
+    $ingredientSections = parseTypedIngredients($ingredientSections);
  
     $sectionStmt = $db->prepare("
         INSERT INTO ingredient_sections (recipe_id, title, position)
@@ -261,7 +331,11 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                 // trying its English name first ("kycklinglårfilé" -> "chicken thigh fillet")
                 $nameEn         = $english[$foodName($name)] ?? null;
                 $missingEnglish = $missingEnglish || $nameEn === null;
-                $match          = match_ingredient($db, $foodName($name), $nameEn);
+                // A food name picked from the suggestions ("Cheese, feta") is used as it is
+                $notesText      = is_array($ingredient) ? trim((string)($ingredient['notes'] ?? '')) : '';
+                $match          = exactFoodMatch($db, $name . ($notesText !== '' ? ", $notesText" : ''))
+                               ?? exactFoodMatch($db, $name)
+                               ?? match_ingredient($db, $foodName($name), $nameEn);
                 $ingredientId   = $match ? $match['id'] : null;
                 // Show the recipe's own words ("Mature cheddar"), not the database's name ("Cheese, cheddar");
                 // the match is only the link to nutrition data

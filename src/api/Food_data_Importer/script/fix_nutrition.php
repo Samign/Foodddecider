@@ -10,6 +10,8 @@
  *      in ingredient_translations), so recipes in Swedish, German... are matched too.
  *   4. Links every recipe ingredient again with the new matcher, so recipes saved or imported
  *      before it existed get counted too ("Butter" -> "Butter, salted" instead of a shop product).
+ *   Before 3: lines typed in the add/edit form were saved as text only ("1 1/4 dl grädde", no amount,
+ *      no unit), so they never counted. Their amount, unit and name are read from the text now.
  *
  * Run (from the project folder):
  *   docker compose exec php php /var/www/html/api/Food_data_Importer/script/fix_nutrition.php
@@ -99,6 +101,42 @@ if (!$dryRun) {
     ");
 }
 
+// ── 2b. Amounts for lines typed in the form ──────────────────────────────────
+// Saved as plain text before ingredient_lines.php existed: name "1 1/4 dl grädde", no amount, no unit
+require_once __DIR__ . '/../../../includes/ingredient_lines.php';
+$typed = $db->prepare("
+    SELECT id, recipe_id, ingredient_name, raw_input FROM recipe_ingredients
+    WHERE amount IS NULL AND unit IS NULL
+      AND COALESCE(NULLIF(raw_input, ''), ingredient_name) ~ '^\s*[0-9½¼¾⅓⅔⅛⅜⅝⅞⅕⅙]'
+      " . ($recipeId ? "AND recipe_id = :recipe" : '') . "
+    ORDER BY recipe_id, position
+");
+$typed->execute($recipeId ? [':recipe' => $recipeId] : []);
+$typed = $typed->fetchAll(PDO::FETCH_ASSOC);
+$reparsed = 0;
+if ($typed) {
+    $parsedLines = parseIngredientLines(array_map(fn($r) => $r['raw_input'] ?: $r['ingredient_name'], $typed));
+    $fix = $db->prepare("
+        UPDATE recipe_ingredients
+        SET amount = :amount, unit = :unit, ingredient_name = :name, ingredient_name_en = NULL
+        WHERE id = :id
+    ");
+    foreach ($typed as $k => $row) {
+        $p = $parsedLines[$k] ?? null;
+        if (!$p || $p['amount'] === null) continue;
+        $name = mb_substr(trim($p['ingredient'] . (!empty($p['notes']) ? ', ' . $p['notes'] : '')), 0, 255);
+        $reparsed++;
+        if (!$quiet) {
+            printf("  recipe %-5d %-34s ->  %s %s %s\n", $row['recipe_id'], mb_strimwidth($row['ingredient_name'], 0, 34, '…'),
+                   $p['amount'], $p['unit'] ?? '', $name);
+        }
+        if (!$dryRun) {
+            $fix->execute([':amount' => parseAmount($p['amount']), ':unit' => $p['unit'], ':name' => $name, ':id' => $row['id']]);
+        }
+    }
+}
+echo "Typed lines without an amount, now read from the text: $reparsed\n";
+
 // ── 3. English names ─────────────────────────────────────────────────────────
 ensureTranslationSchema($db);
 if (!$dryRun && !isset($opts['no-translate'])) {
@@ -150,8 +188,8 @@ foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $total++;
     // Same as saveIngredientSections(): match on the food, not the notes ("Mature cheddar, coarsely grated")
     $name = trim(preg_replace('/[,(].*$/u', '', $row['ingredient_name'])) ?: $row['ingredient_name'];
-    $key  = mb_strtolower($name . '|' . ($row['ingredient_name_en'] ?? ''), 'UTF-8');
-    $cache[$key] ??= match_ingredient($db, $name, $row['ingredient_name_en']);
+    $key  = mb_strtolower($row['ingredient_name'] . '|' . ($row['ingredient_name_en'] ?? ''), 'UTF-8');
+    $cache[$key] ??= exactFoodMatch($db, $row['ingredient_name']) ?? match_ingredient($db, $name, $row['ingredient_name_en']);
     $match = $cache[$key];
     $newId = $match['id'] ?? null;
 

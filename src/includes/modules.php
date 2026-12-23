@@ -604,7 +604,21 @@ function addEditModal()
                     <div class="fm">
                         <div><label class="l" for="name">Title <span class="req">needed</span></label><input class="in-t" type="text" name="name" id="name" autocomplete="off" maxlength="255" placeholder="e.g. Grandma’s tomato soup" required></div>
                         <div><label class="l" for="description">One line about it</label><input class="in-t" type="text" name="description" id="description" placeholder="What makes it good, in a sentence"></div>
-                        <div><label class="l" for="link">Where it’s from</label><input class="in-t" type="text" name="link" id="link" inputmode="url" placeholder="A link to the original, if there is one"></div>
+                        <fieldset class="origin">
+                            <legend>Where it’s from</legend>
+                            <div class="origin-choice" role="radiogroup" aria-label="Where it’s from">
+                                <label><input type="radio" name="origin" value="link" checked><span>Website</span></label>
+                                <label><input type="radio" name="origin" value="book"><span>Book</span></label>
+                            </div>
+                            <div class="origin-link">
+                                <input class="in-t" type="text" name="link" id="link" inputmode="url" placeholder="A link to the original, if there is one" aria-label="Link to the original">
+                            </div>
+                            <div class="origin-book" hidden>
+                                <input class="in-t" type="text" name="book_title" id="book_title" maxlength="255" placeholder="Book title, e.g. Salt, Fat, Acid, Heat" aria-label="Book title">
+                                <input class="in-t" type="text" name="book_author" id="book_author" maxlength="255" placeholder="Author" aria-label="Book author">
+                                <input class="in-t" type="text" name="book_page" id="book_page" maxlength="20" inputmode="numeric" placeholder="Page" aria-label="Page">
+                            </div>
+                        </fieldset>
                     </div>
                 </div>
             </section>

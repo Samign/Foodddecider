@@ -15,6 +15,7 @@ function pgArrayLiteral(array $values): string {
 
 function getRecipe($id): ?array {
     $db = db();
+    ensureBookColumns($db);   // book_title / book_page on databases from before cookbooks
  
     $sql = "
         SELECT
@@ -32,6 +33,8 @@ function getRecipe($id): ?array {
             r.servings,
             r.fork_count,
             r.original_author,
+            r.book_title,
+            r.book_page,
             r.imported_at,
             r.edited_at,
             src.display_name AS source_name,

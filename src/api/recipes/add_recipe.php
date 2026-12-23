@@ -36,11 +36,15 @@ if ($photoError) {
 // echo "Input data received: " . json_encode($input) . "\n"; // Debugging line
 
 $forkedFrom = forkableRecipeId($input['forked_from_recipe_id'] ?? null);
+$origin = recipeOrigin($input);   // a website link, or a book (title, author, page)
 
 $recipeId = addRecipe([
     'name' => $input['name'],
     'description' => $input['description'],
-    'link' => $input['link'],
+    'link' => $origin['link'],
+    'book_title' => $origin['book_title'],
+    'book_page' => $origin['book_page'],
+    'original_author' => $origin['book_author'],
     'public' => $input['public'],
     'course' => $input['course'],
     'prep' => $input['prep'],

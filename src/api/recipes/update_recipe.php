@@ -17,7 +17,8 @@ $db = db();
 $user_id = $_SESSION['user_id'];
 
 // Verify recipe exists and belongs to the current user
-$stmt = $db->prepare("SELECT owner_id, image_base FROM recipes WHERE id = :recipe_id");
+ensureBookColumns($db);
+$stmt = $db->prepare("SELECT owner_id, image_base, book_title, original_author FROM recipes WHERE id = :recipe_id");
 $stmt->bindValue(':recipe_id', $recipe_id, PDO::PARAM_INT);
 $stmt->execute();
 $recipe = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -35,6 +36,17 @@ if ($recipe['owner_id'] != $user_id) {
 }
 
 $input = fetchRecipeInput();
+$origin = recipeOrigin($input);   // a website link, or a book (title, author, page)
+
+// Who wrote the original: a book's author comes from the form. An imported recipe keeps the author
+// the import found (the form doesn't show it); a recipe that was from a book and no longer is loses it.
+if ($origin['book_title'] !== null) {
+    $originalAuthor = $origin['book_author'];
+} elseif ($recipe['book_title'] !== null) {
+    $originalAuthor = null;
+} else {
+    $originalAuthor = $recipe['original_author'];
+}
 
 if ($tooLarge = requestTooLargeMessage()) {   // every field arrived empty: nothing to save
     http_response_code(413);
@@ -61,6 +73,9 @@ try {
             title                = :title,
             description          = :description,
             link                 = :link,
+            book_title           = :book_title,
+            book_page            = :book_page,
+            original_author      = :original_author,
             is_public            = :is_public,
             course_types         = :course_types,
             prep_time_minutes    = :prep_time,
@@ -75,13 +90,16 @@ try {
     $params = [
         ':title'        => $input['name'],
         ':description'  => $input['description'],
-        ':link'         => $input['link'],
+        ':link'         => $origin['link'],
+        ':book_title'   => $origin['book_title'],
+        ':book_page'    => $origin['book_page'],
+        ':original_author' => $originalAuthor,
         ':is_public'    => $input['public'],
         ':course_types' => $input['course'],
         ':prep_time'    => $input['prep'],
         ':cook_time'    => $input['cook'],
         ':servings'     => $input['servings'],
-        ':source_id'    => findOrCreateSource($db, $input['link']),   // was always null: editing lost the source
+        ':source_id'    => findOrCreateSource($db, $origin['link']),   // was always null: editing lost the source
         ':recipe_id'    => $recipe_id,
     ];
     if ($recipePicture !== null) {

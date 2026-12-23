@@ -28,6 +28,14 @@
 const INGREDIENT_SYNONYMS = [
     // Names that contain another food's name: these go first ("apple cider vinegar" is not apples)
     '\b(apple )?cider vinegar|äppelcidervinäger'                               => 'vinegar cider',
+    // Stock and broth before the meats ("chicken broth" is not chicken)
+    '\bchicken (stock|broth|bouillon)|hönsbuljong|kycklingbuljong|kycklingfond|hönsfond' => 'soup stock chicken home-prepared|soup chicken broth ready-to-serve',
+    '\bbeef (stock|broth|bouillon)|köttbuljong|oxbuljong|kalvfond|oxfond'     => 'soup stock beef home-prepared|soup beef broth ready-to-serve',
+    '\b(vegetable )?(stock|broth|bouillon)|grönsaksbuljong|\bbuljong|\bfond\b' => 'soup vegetable broth ready serve',
+    // Hot sauce before "sauce" words ("Louisiana hot sauce" found "Pulled pork in barbecue sauce")
+    '\b(hot sauce|tabasco|sriracha|louisiana|chipotle sauce|chilisås|hot pepper sauce)' => 'sauce ready-to-serve pepper hot|sauce hot chile sriracha',
+    // Dry mustard is a spice, not prepared mustard
+    '\b(mustard (powder|seeds?)|dry mustard|ground mustard|senapspulver|senapsfrön)' => 'spices mustard seed ground',
     '\bcoconut milk|kokosmjölk'                                                => 'coconut milk canned',
     '\bpeanut butter|jordnötssmör'                                             => 'peanut butter smooth',
 
@@ -120,6 +128,7 @@ const INGREDIENT_SYNONYMS = [
 
     // Vegetables, fruit, herbs
     '\b(spring onions?|scallions?|green onions?|salladslök)'                   => 'onions spring scallions raw',
+    '\b(rostade? lök|rostad lök|(crispy |french[- ]?)?fried onions?|crispy onions?|onion (crisps|crunch))' => 'onions crispy fried',
     '\b(red |white |brown |yellow )?onions?\b|rödlök|gul lök|\blök\b|schalottenlök|shallots?' => 'onions raw',
     '\bgarlic|vitlök'                                                          => 'garlic raw',
     '\bginger|ingefära'                                                        => 'ginger root raw',
@@ -183,9 +192,6 @@ const INGREDIENT_SYNONYMS = [
     '\bchick ?peas|kikärtor'                                                   => 'chickpeas garbanzo mature seeds canned',
     '\b(kidney beans|kidneybönor)'                                             => 'beans kidney red mature seeds canned',
     '\b(black beans|svarta bönor)'                                             => 'beans black mature seeds canned',
-    '\bchicken (stock|broth)|hönsbuljong|kycklingbuljong|kycklingfond'          => 'soup stock chicken home-prepared',
-    '\bbeef (stock|broth)|köttbuljong|oxbuljong'                               => 'soup stock beef home-prepared',
-    '\b(vegetable )?(stock|broth|bouillon)|grönsaksbuljong|\bbuljong|\bfond\b' => 'soup vegetable broth ready serve',
     '\bsoy sauce|soja|sojasås'                                                         => 'soy sauce made soy wheat shoyu',
     '\bhoney|honung'                                                           => 'honey',
     '\bpeanut butter|jordnötssmör'                                             => 'peanut butter smooth',
@@ -230,6 +236,8 @@ const INGREDIENT_BASICS = [
     ['mozzarella',       'Cheese, mozzarella, whole milk',                         300, 22.17, 2.19, 22.35, 0, 1.03, 0.47, null],
     ['oil-olive',        'Oil, olive, salad or cooking',                           884, 0, 0, 100, 0, 0, 0.91, null],
     ['oil-canola',       'Oil, canola',                                            884, 0, 0, 100, 0, 0, 0.92, null],
+    // Rostad lök / crispy fried onions (typical shop product: about 600 kcal per 100 g)
+    ['onion-crispy',     'Onions, crispy fried',                                   600, 6.0, 40.0, 44.0, 5.0, 8.0, 0.25, null],
     ['onion',            'Onions, raw',                                            40, 1.1, 9.34, 0.1, 1.7, 4.24, 0.67, 110],
     ['garlic',           'Garlic, raw',                                            149, 6.36, 33.06, 0.5, 2.1, 1.0, 0.57, 5],
     ['potato',           'Potatoes, flesh and skin, raw',                          77, 2.05, 17.49, 0.09, 2.1, 0.82, 0.63, 170],
@@ -318,7 +326,37 @@ function cleanIngredientName(string $name): string {
 }
 
 /** The words to look for in USDA names, or the cleaned name itself when no synonym fits. */
+/** Whole names that are too vague for a search ("cheese" found "Ham and cheese loaf"): what cooks usually mean. */
+const GENERIC_FOODS = [
+    'cheese'      => 'cheese cheddar',
+    'hard cheese' => 'cheese cheddar',
+    'onions'      => 'onions raw',
+];
+
+/**
+ * A name that is exactly one of the food names, such as "Cheese, feta" picked from the suggestions
+ * while typing: that food, as the cook chose it. Only USDA and the built-in basics (shop products
+ * often share names and lack numbers).
+ * @return array{id:int, name:string}|null
+ */
+function exactFoodMatch(PDO $db, string $name): ?array {
+    $name = mb_strtolower(trim($name), 'UTF-8');
+    if ($name === '' || !str_contains($name, ',')) return null;   // plain words go through the matcher
+    ensureBasicFoods($db);
+    $stmt = $db->prepare("
+        SELECT id, name_en FROM ingredients
+        WHERE lower(name_en) = :n AND source IN ('usda', 'basic') AND protein_g IS NOT NULL
+        ORDER BY (source = 'usda') DESC, id LIMIT 1
+    ");
+    $stmt->execute([':n' => $name]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ? ['id' => (int)$row['id'], 'name' => $row['name_en']] : null;
+}
+
 function ingredientSearchWords(string $cleaned, string $original): array {
+    if (isset(GENERIC_FOODS[$cleaned])) {
+        return ['words' => GENERIC_FOODS[$cleaned], 'synonym' => true];
+    }
     // Synonyms see the name with its packaging words, so "tuna in spring water" and "chopped tomatoes" still read right
     $first = preg_replace(['/\(.*?\)/u', '/\s+(and|&|or|och|eller)\s+.*$/u'], ' ', mb_strtolower($original, 'UTF-8'));
     $context = $first . ' ' . $cleaned;
@@ -412,7 +450,10 @@ function matchOneName(PDO $db, string $ingredient): ?array {
     if ($search['synonym'] && $cleaned !== '' && ($hit = searchUsda($db, $cleaned))) return $hit;
     $words = preg_split('/\s+/u', $cleaned);
     $last = end($words);
-    if (count($words) > 1 && mb_strlen((string)$last) >= 4 && ($hit = searchUsda($db, $last))) return $hit;
+    // ...but not words that only say what kind of thing it is ("sweet chili sauce" -> "sauce" found pulled pork)
+    $tooVague = ['sauce', 'sås', 'mix', 'powder', 'pulver', 'dressing', 'paste', 'seasoning', 'spread', 'crisps', 'chips'];
+    if (count($words) > 1 && mb_strlen((string)$last) >= 4 && !in_array($last, $tooVague, true)
+        && ($hit = searchUsda($db, $last))) return $hit;
 
     // 3. A shop product with exactly this name (Swedish and German names too), that has real numbers.
     //    Products often list only kJ, so energy may be missing; the macros are enough (see nutrition.php).

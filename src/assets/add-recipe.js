@@ -20,6 +20,7 @@ export async function init(targetElement) {
     const ingredientSuggestions = targetElement.querySelector('.autocomplete-list');
 
     initTimeToggle(targetElement);
+    initOrigin(targetElement);
 
     const add_button = document.querySelector('#add-button');
     
@@ -346,6 +347,41 @@ function initFormStatus(form) {
     new MutationObserver(update).observe(form.querySelector('#ingredients'), { childList: true, subtree: true });
     new MutationObserver(update).observe(form.querySelector('#instructions'), { childList: true, subtree: true });
     update();
+}
+
+// ── Where it's from: a website link, or a book (title, author, page) ──
+// Only the chosen one is saved (see recipeOrigin() in recipe_helper.php).
+
+function initOrigin(form) {
+    form.querySelectorAll('input[name="origin"]').forEach(radio =>
+        radio.addEventListener('change', () => {
+            renderOrigin(form);
+            const first = form.querySelector(radio.value === 'book' ? '#book_title' : '#link');
+            first?.focus();
+        }));
+    form.addEventListener('reset', () => setTimeout(() => renderOrigin(form), 0));
+    renderOrigin(form);
+}
+
+function renderOrigin(form) {
+    const book = form.querySelector('input[name="origin"]:checked')?.value === 'book';
+    const linkBox = form.querySelector('.origin-link');
+    const bookBox = form.querySelector('.origin-book');
+    if (!linkBox || !bookBox) return;
+    linkBox.hidden = book;
+    bookBox.hidden = !book;
+}
+
+/** Used by edit-recipe.js: fill "Where it's from" from a saved recipe. */
+export function setRecipeOrigin(form, recipe) {
+    const book = Boolean(recipe.book_title);
+    const radio = form.querySelector(`input[name="origin"][value="${book ? 'book' : 'link'}"]`);
+    if (radio) radio.checked = true;
+    form.querySelector('#link').value        = book ? '' : (recipe.link ?? '');
+    form.querySelector('#book_title').value  = recipe.book_title ?? '';
+    form.querySelector('#book_author').value = book ? (recipe.original_author ?? '') : '';
+    form.querySelector('#book_page').value   = recipe.book_page ?? '';
+    renderOrigin(form);
 }
 
 // ── Time: "Total time" by default, with a switch to split it into prep and cook ──

@@ -475,7 +475,16 @@ function hostName(url) {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 
+// "From the book Salt, Fat, Acid, Heat by Samin Nosrat, p. 42"
+function bookLine(recipe) {
+    const author = recipe.original_author ? ` by ${escapeHtml(recipe.original_author)}` : '';
+    const page = recipe.book_page ? `, ${/^\d/.test(recipe.book_page) ? 'p. ' : ''}${escapeHtml(recipe.book_page)}` : '';
+    return `<span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
+        <span>From the book <cite class="recipe-source-book">${escapeHtml(recipe.book_title)}</cite>${author}${page}</span>`;
+}
+
 function sourceLine(recipe) {
+    if (recipe.book_title) return bookLine(recipe);
     const link = safeHttpUrl(recipe.link);
     if (!link && !recipe.original_author) return '';
     const site = recipe.source_name || hostName(link);

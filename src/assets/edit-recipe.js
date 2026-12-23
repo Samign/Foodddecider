@@ -2,7 +2,7 @@ import { fillEditList } from './sections.js';
 import { parseJson, fetchRecipeById } from './recipe-data.js'
 import { showLoadedpreview } from './drag-and-drop.js';
 import { toast } from './toast.js';
-import { setRecipeTimes, readSaveResponse, setFormTags } from './add-recipe.js';
+import { setRecipeTimes, readSaveResponse, setFormTags, setRecipeOrigin } from './add-recipe.js';
 
 let addForm = null;
 
@@ -43,7 +43,7 @@ export async function grabAndDisplayEdit(recipeId, mode = 'edit') {
     addForm.querySelector('#description').value        = recipe.description ?? '';
     setRecipeTimes(addForm, recipe.prep_time_minutes, Math.max(0, total - prep));
     addForm.querySelector('#servings').value           = recipe.servings ?? '';
-    addForm.querySelector('#link').value               = recipe.link ?? '';
+    setRecipeOrigin(addForm, recipe);                  // a website link, or a book
  
     // Course type (single id)
     const courseTypeSelect = addForm.querySelector('#course');

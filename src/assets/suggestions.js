@@ -71,9 +71,9 @@ export function init() {
                 (active.previousElementSibling ?? items[items.length - 1]).classList.add("active");
             }
         } else if (e.key === "Tab" || e.key === "Enter") {
-            // Add menu: unchanged (falls back to the first item).
-            // Filter: only a highlighted item is accepted; otherwise typed text stands.
-            const target = active ?? (isPlain(e.target) ? null : items[0]);
+            // Only a suggestion picked with the arrow keys is taken. Enter on its own keeps what was typed
+            // (it used to take the first suggestion: "200 g ost" became "200 g Ostrich, fan, raw")
+            const target = active;
             if (target) {
                 e.preventDefault();
                 target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));

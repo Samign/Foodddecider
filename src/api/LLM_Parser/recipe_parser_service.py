@@ -23,11 +23,11 @@ from bs4 import BeautifulSoup
 from json_repair import repair_json
 
 try:                                    # loaded as src.api.LLM_Parser.recipe_parser_service (Docker)
-    from .ingredient_parser import repair_model_ingredient, ingredients_from_page
+    from .ingredient_parser import repair_model_ingredient, ingredients_from_page, parse_ingredient_line
     from .page_sections import ingredient_sections_from_html, step_sections_from_html, titles_by_similarity, steps_from_prefixes, recipe_from_article, article_html
     from .ingredient_translator import IngredientTranslator
 except ImportError:                     # run directly: python recipe_parser_service.py
-    from ingredient_parser import repair_model_ingredient, ingredients_from_page
+    from ingredient_parser import repair_model_ingredient, ingredients_from_page, parse_ingredient_line
     from page_sections import ingredient_sections_from_html, step_sections_from_html, titles_by_similarity, steps_from_prefixes, recipe_from_article, article_html
     from ingredient_translator import IngredientTranslator
 
@@ -1192,6 +1192,18 @@ async def translate_endpoint(request: TranslateRequest):
     names = [n[:200] for n in request.names]
     english = await parser.translator.translate(names, request.lines, request.lang)
     return {"translations": english}
+
+
+class ParseLinesRequest(BaseModel):
+    lines: List[str] = Field(..., max_length=500)
+
+
+@app.post("/parse_lines")
+async def parse_lines_endpoint(request: ParseLinesRequest):
+    """Ingredient lines typed by hand ("1 1/4 dl vispgrädde", "2 cloves garlic, crushed") -> amount, unit
+    and name, with the same rules as imported recipes. No model involved: instant.
+    Used by the PHP side when a recipe is added or edited (saveIngredientSections)."""
+    return {"ingredients": [parse_ingredient_line(line[:500]) for line in request.lines]}
 
 
 @app.post("/parse/batch")

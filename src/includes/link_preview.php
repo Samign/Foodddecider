@@ -91,11 +91,17 @@ function recipeLinkPreview(array $recipe): void {
     }
 
     $by = $recipe['original_author'] ?: ($recipe['source_name'] ?? null) ?: $recipe['owner_username'];
+    if (!empty($recipe['book_title'])) {          // from a cookbook: "by Jamie Oliver, from “5 Ingredients”"
+        $book = '“' . $recipe['book_title'] . '”';
+        $by = $recipe['original_author'] ? $recipe['original_author'] . ", from $book" : null;
+        $fromBook = $by ? null : $book;
+    }
     $line = implode(' · ', $facts);
     $about = trim((string)$recipe['description']);
     $description = trim($line . ($line && $about ? ' — ' : '') . $about);
     if ($description === '') $description = 'A recipe on ' . SITE_NAME;
     if ($by) $description = previewText($description, 170) . " · by $by";
+    elseif (!empty($fromBook)) $description = previewText($description, 170) . " · from $fromBook";
 
     $image = previewImage('recipe', $recipe['image_base'] ?? null);
     printLinkPreview([

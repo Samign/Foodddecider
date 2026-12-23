@@ -6,6 +6,7 @@ require_once __DIR__ . '/helpers/recipe_helper.php';
 function addRecipe($recipeData) {
     
     $db = db();
+    ensureBookColumns($db);
 
     $db->beginTransaction();
 
@@ -13,8 +14,8 @@ function addRecipe($recipeData) {
 
         $stmt = $db->prepare("
             INSERT INTO recipes 
-            (title, owner_id, description, link, is_public, course_types, prep_time_minutes, cook_time_minutes, image_base, servings, source_id, forked_from_recipe_id, original_author, imported_at) 
-            values(:title, :owner_id, :description, :link, :is_public, :course_types, :prep_time, :cook_time, :image_base, :servings, :source_id, :forked_from_recipe_id, :original_author, :imported_at)
+            (title, owner_id, description, link, is_public, course_types, prep_time_minutes, cook_time_minutes, image_base, servings, source_id, forked_from_recipe_id, original_author, imported_at, book_title, book_page) 
+            values(:title, :owner_id, :description, :link, :is_public, :course_types, :prep_time, :cook_time, :image_base, :servings, :source_id, :forked_from_recipe_id, :original_author, :imported_at, :book_title, :book_page)
             RETURNING id
         ");
 
@@ -22,7 +23,7 @@ function addRecipe($recipeData) {
 
         // A fork keeps the credit of the recipe it was copied from
         $originalAuthor = $recipeData['original_author'] ?? null;
-        if ($originalAuthor === null && !empty($recipeData['forked_from_recipe_id'])) {
+        if ($originalAuthor === null && empty($recipeData['book_title']) && !empty($recipeData['forked_from_recipe_id'])) {
             $parent = $db->prepare("SELECT original_author, link FROM recipes WHERE id = :id");
             $parent->execute([':id' => $recipeData['forked_from_recipe_id']]);
             $p = $parent->fetch(PDO::FETCH_ASSOC);
@@ -46,6 +47,8 @@ function addRecipe($recipeData) {
             ':forked_from_recipe_id' => $recipeData['forked_from_recipe_id'] ?? null,
             ':original_author' => $originalAuthor !== null ? mb_substr(trim($originalAuthor), 0, 255) : null,
             ':imported_at' => !empty($recipeData['imported']) ? date('c') : null,
+            ':book_title' => $recipeData['book_title'] ?? null,
+            ':book_page' => $recipeData['book_page'] ?? null,
         ]);
 
         $recipeId = $stmt->fetchColumn();
