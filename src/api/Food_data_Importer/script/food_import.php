@@ -22,9 +22,7 @@ require_once __DIR__ . '/../../../includes/db.php';
  *
  *  docker compose exec php php /var/www/html/api/Food_data_Importer/script/food_import.php --file=/var/www/html/api/Food_data_Importer/raw_data/FoodData_Central_sr_legacy_food_json_2018-04.json --type=sr_legacy
  *  
- *  docker compose exec php php /var/www/html/api/Food_data_Importer/script/food_import.php \
- *    --file=/var/www/html/api/Food_data_Importer/raw_data/openfoodfacts-products.jsonl.gz \
- *    --type=off
+ *  docker compose exec php php /var/www/html/api/Food_data_Importer/script/food_import.php --file=/var/www/html/api/Food_data_Importer/raw_data/openfoodfacts-products.jsonl.gz --type=off
  *
  * Add --dry-run to parse and validate without writing to the database.
  *
