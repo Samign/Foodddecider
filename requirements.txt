@@ -3,7 +3,7 @@
 # Tests and formatters are in requirements-dev.txt, so they don't ship in the image.
 
 # API
-fastapi==0.168.1
+fastapi==0.168.3
 uvicorn[standard]==0.58.0
 pydantic==2.14.4
 
