@@ -15,8 +15,16 @@ function db(): PDO
     $host = env('DB_HOST');
     $port = env('DB_PORT');
     $name = env('POSTGRES_DB');
-    $user = env('POSTGRES_USER');
-    $password = env('POSTGRES_PASSWORD');
+
+    // The app's own role, not the superuser (db/init/007_roles.sh). The superuser is only a fallback
+    // while an existing install hasn't set APP_DB_PASSWORD yet, and says so in the log.
+    $user = env('APP_DB_USER', false) ?: 'fooddecider_app';
+    $password = env('APP_DB_PASSWORD', false);
+    if ($password === '') {
+        error_log('db.php: APP_DB_PASSWORD is not set, connecting as the database superuser. See db/init/007_roles.sh.');
+        $user = env('POSTGRES_USER');
+        $password = env('POSTGRES_PASSWORD');
+    }
 
     $dsn = sprintf(
         'pgsql:host=%s;port=%s;dbname=%s',

@@ -28,10 +28,12 @@ function getUser()
 function getHeadAssets()
 {
     ?>
+    <meta name="csrf-token" content="<?= htmlspecialchars(csrfToken()) ?>">
+    <meta name="contact-email" content="<?= htmlspecialchars(siteContactEmail()) ?>">
+    <script src="/assets/csrf.js"></script>
     <script src="/assets/theme-init.js"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&display=swap" rel="stylesheet">
+    <link rel="preload" href="/assets/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/assets/fonts/material-symbols-outlined.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/assets/style.css">
     <?php
 }
@@ -70,6 +72,7 @@ function getNavBar()
             <button type="button" id="log-in" class="add">Sign up / Log in</button>
         <?php endif; ?>
     </header>
+    <?php getFlash(); ?>
     
     <?php if ($user): ?>
     <div class="modal hidden" id="social-modal" role="dialog" aria-modal="true" aria-labelledby="groups-title">
@@ -243,7 +246,7 @@ function getDecider()
             <div class="row"><b>Tags</b>
                 <div>
                     <div class="chips">
-                        <span class="chips" id="r-tags" style="display:contents"></span>
+                        <span class="chips contents" id="r-tags"></span>
                         <button type="button" class="chip more" id="more-tags" aria-expanded="false" aria-controls="pop">More tags</button>
                     </div>
                     <div class="tag-find" id="pop" hidden>
@@ -402,13 +405,42 @@ function getExpandedModal()
             <a class="sm-only" href="/plan"><span class="material-symbols-outlined" aria-hidden="true">calendar_month</span> Weekly plan</a>
             <a class="sm-only" href="#" data-proxy=".social-tab"><span class="material-symbols-outlined" aria-hidden="true">group</span> Groups</a>
             <a class="sm-only" href="#" data-proxy="#nav-saved"><span class="material-symbols-outlined" aria-hidden="true">bookmark</span> Saved</a>
-            <a href="/auth/logout.php"> <span class="material-symbols-outlined">logout</span> Log out</a>
+            <a href="/account"><span class="material-symbols-outlined" aria-hidden="true">settings</span> Account and privacy</a>
+            <!-- A form, not a link: logging out changes state, so it is a POST (another site can't trigger it) -->
+            <form method="POST" action="/auth/logout.php" class="menu-form">
+                <?= csrfField() ?>
+                <button type="submit" class="menu-link"><span class="material-symbols-outlined" aria-hidden="true">logout</span> Log out</button>
+            </form>
         </div>
         <button type="button" id="theme-toggle">
             <span class="material-symbols-outlined">dark_mode</span>
             <span class="theme-label">Dark mode</span>
         </button>
     </div>
+    <?php
+}
+
+/** A one-time message after a redirect (account changes, Google connected, account deleted). */
+function getFlash()
+{
+    foreach (['flash' => 'flash', 'flash_error' => 'flash flash-error'] as $key => $class) {
+        if (empty($_SESSION[$key])) continue;
+        echo '<p class="' . $class . '" role="status">' . htmlspecialchars((string)$_SESSION[$key]) . '</p>';
+        unset($_SESSION[$key]);
+    }
+}
+
+/** Links every visitor must be able to find: privacy policy, terms, contact and reporting content. */
+function getFooter()
+{
+    $mail = htmlspecialchars(siteContactEmail());
+    ?>
+    <footer class="site-foot">
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms</a>
+        <a href="mailto:<?= $mail ?>?subject=FoodDecider">Contact</a>
+        <a href="mailto:<?= $mail ?>?subject=Report%20content%20on%20FoodDecider">Report content</a>
+    </footer>
     <?php
 }
 
@@ -427,6 +459,7 @@ function getLoginModal()
             </div>
 
             <form id="login-form" method="POST" action="/auth/login.php" class="fm" data-tab-panel="login">
+                <?= csrfField() ?>
                 <div><label class="l" for="login-user">Email or username</label>
                     <input class="in-t" id="login-user" type="text" name="user" autocomplete="username" required></div>
                 <div><label class="l" for="login-password">Password</label>
@@ -435,7 +468,9 @@ function getLoginModal()
                 <button type="submit" class="btn p">Log in</button>
             </form>
 
-            <form id="signup-form" class="fm" data-tab-panel="signup" hidden>
+            <!-- method/action: without them a press of Enter before the script loads sent the password in the URL (GET) -->
+            <form id="signup-form" class="fm" data-tab-panel="signup" method="POST" action="/auth/signup.php" enctype="multipart/form-data" hidden>
+                <?= csrfField() ?>
                 <div><label class="l" for="email">Email</label>
                     <input class="in-t" autocomplete="email" id="email" type="email" name="email" required></div>
                 <div><label class="l" for="username">Username</label>
@@ -449,6 +484,8 @@ function getLoginModal()
                     <input id="picture" type="file" name="picture" accept="image/jpeg,image/png,image/webp,image/gif"
                            <?= imageRulesAttributes() ?> aria-describedby="signup-photo-message">
                     <p class="photo-message" id="signup-photo-message" role="alert" hidden></p></div>
+                <label class="auth-terms"><input type="checkbox" name="accept_terms" value="1" required>
+                    <span>I am at least 13 and accept the <a href="/terms" target="_blank">terms</a>. I have read the <a href="/privacy" target="_blank">privacy policy</a>.</span></label>
                 <p class="form-error" role="alert" hidden></p>
                 <button type="submit" class="btn p">Create account</button>
             </form>
@@ -456,12 +493,13 @@ function getLoginModal()
             <?php if (googleConfigured()): ?>
                 <div class="auth-or"><span>or</span></div>
                 <a class="btn auth-google" href="/auth/google.php?return=<?= rawurlencode(safeReturnPath($_SERVER['REQUEST_URI'] ?? '/')) ?>">
-                    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px;margin-right:.5rem">
+                    <svg class="auth-google-icon" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
                         <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/>
                         <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/>
                         <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.9-6.2z"/>
                         <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/>
                     </svg>Continue with Google</a>
+                <p class="auth-legal">Continuing with Google creates an account if you don’t have one, under our <a href="/terms" target="_blank">terms</a> and <a href="/privacy" target="_blank">privacy policy</a>.</p>
             <?php endif; ?>
         </div>
     </div>

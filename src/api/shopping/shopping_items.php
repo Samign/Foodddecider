@@ -51,9 +51,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!is_array($in)) respond(['error' => 'Invalid JSON'], 400);
 
     $listId = (int)($in['list_id'] ?? 0);
-    requireListAccess($db, $userId, $listId);
+    $canEdit = requireListAccess($db, $userId, $listId);
 
     $action = $in['action'] ?? '';
+
+    // Without edit rights in the group a member can tick things off, nothing else
+    $onlyTicking = $action === 'update' && array_keys(array_diff_key($in, array_flip(['action', 'list_id', 'id', 'checked']))) === [];
+    if (!$canEdit && !$onlyTicking) {
+        respond(['error' => 'You can tick items off on this list, but not change it. Ask the owner for edit rights.'], 403);
+    }
 
     if ($action === 'create') {
         $f = readFields($in);

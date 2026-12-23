@@ -85,6 +85,54 @@ function recipeOrigin(array $input): array {
     return ['link' => $clean($input['link'] ?? '', 2000), 'book_title' => null, 'book_author' => null, 'book_page' => null];
 }
 
+// Limits for one recipe. Before there were none, so a single request could store megabytes of text
+// and run thousands of inserts. The save functions below also cut to these as a backstop.
+const RECIPE_LIMITS = [
+    'title'       => 255,
+    'description' => 5000,
+    'link'        => 2000,
+    'sections'    => 30,     // per kind (steps, ingredients)
+    'steps'       => 150,    // in total
+    'step_chars'  => 3000,
+    'ingredients' => 200,    // in total
+    'line_chars'  => 500,    // one ingredient line
+    'tags'        => 15,
+];
+
+/** Why the form's recipe can't be saved, in words for the person, or null when it's fine. */
+function recipeInputProblem(array $input): ?string {
+    $L = RECIPE_LIMITS;
+    $name = trim((string)$input['name']);
+    if ($name === '') return 'Give the recipe a name.';
+    if (mb_strlen($name) > $L['title']) return "The name is too long (at most {$L['title']} characters).";
+    if (mb_strlen((string)$input['description']) > $L['description']) {
+        return "The description is too long (at most {$L['description']} characters).";
+    }
+    // The link only counts when "Website" is chosen (with "Book" a leftover link is dropped: recipeOrigin())
+    $link = ($input['origin'] ?? 'link') === 'book' ? '' : trim((string)$input['link']);
+    if ($link !== '' && (mb_strlen($link) > $L['link'] || !filter_var($link, FILTER_VALIDATE_URL)
+                         || !preg_match('~^https?://~i', $link))) {
+        return 'The link must be a web address starting with http:// or https://.';
+    }
+    foreach (['steps' => ['steps', 'step_chars', 'steps'], 'ingredients' => ['ingredients', 'line_chars', 'ingredient lines']] as $key => [$field, $chars, $words]) {
+        $sections = is_array($input[$key] ?? null) ? $input[$key] : [];
+        if (count($sections) > $L['sections']) return "At most {$L['sections']} sections.";
+        $count = 0;
+        foreach ($sections as $section) {
+            if (!is_array($section)) continue;
+            if (mb_strlen((string)($section['title'] ?? '')) > 255) return 'A section title is too long (at most 255 characters).';
+            foreach ((array)($section[$field] ?? []) as $line) {
+                $text = is_array($line) ? (string)($line['raw'] ?? '') : (string)$line;
+                if (mb_strlen($text) > $L[$chars]) return "One of the $words is too long (at most {$L[$chars]} characters).";
+                $count++;
+            }
+        }
+        if ($count > $L[$field]) return "At most {$L[$field]} $words.";
+    }
+    if (is_array($input['tags'] ?? null) && count($input['tags']) > $L['tags']) return "At most {$L['tags']} tags.";
+    return null;
+}
+
 function fetchRecipeInput() {
     return [
         'name' => $_POST['name'] ?? '',
@@ -95,16 +143,16 @@ function fetchRecipeInput() {
         'book_title' => $_POST['book_title'] ?? '',
         'book_author' => $_POST['book_author'] ?? '',
         'book_page' => $_POST['book_page'] ?? '',
-        'public' => $_POST['public'] ?? '0',
-        'course' => $_POST['course'] ?? '4',
+        'public' => (($_POST['public'] ?? '0') === '1') ? '1' : '0',      // anything else was a database error
+        'course' => filter_var($_POST['course'] ?? 4, FILTER_VALIDATE_INT) ?: 4,
         // Prep is optional: the form sends only a total (as `cook`) unless "Split into prep and cook" is on
         'prep' => wholeNumberOrNull($_POST['prep'] ?? null),
         'cook' => wholeNumberOrNull($_POST['cook'] ?? null),
         'picture' => $_FILES['picture'] ?? null,
         'servings' => wholeNumberOrNull($_POST['servings'] ?? null),   // empty field would break the INT column
-        'steps' => $_POST['step_sections'] ?? [],
-        'ingredients' => $_POST['ingredient_sections'] ?? [],
-        'tags' => $_POST['tags'] ?? [],
+        'steps' => is_array($_POST['step_sections'] ?? null) ? $_POST['step_sections'] : [],
+        'ingredients' => is_array($_POST['ingredient_sections'] ?? null) ? $_POST['ingredient_sections'] : [],
+        'tags' => is_array($_POST['tags'] ?? null) ? $_POST['tags'] : [],
         'forked_from_recipe_id' => $_POST['forked_from_recipe_id'] ?? null
     ];
 }
@@ -150,8 +198,9 @@ function saveTags(PDO $db, int $recipeId, array $tags): void {
         ON CONFLICT DO NOTHING
     ");
  
-    foreach ($tags as $tag) {
-        $tagId = ctype_digit((string) $tag) ? (int) $tag : findOrCreateTag($db, (string) $tag);
+    foreach (array_slice($tags, 0, RECIPE_LIMITS['tags']) as $tag) {
+        if (!is_scalar($tag)) continue;
+        $tagId = ctype_digit((string) $tag) ? (int) $tag : findOrCreateTag($db, mb_substr((string) $tag, 0, 50));
  
         $stmt->execute([
             ':recipe_id' => $recipeId,
@@ -208,10 +257,11 @@ function saveStepSections(PDO $db, int $recipeId, array $stepSections): void {
     $sectionPosition = 1;
     $globalStepNumber = 1;
  
-    foreach ($stepSections as $section) {
+    foreach (array_slice($stepSections, 0, RECIPE_LIMITS['sections']) as $section) {
+        if (!is_array($section)) continue;
         $sectionStmt->execute([
             ':recipe_id' => $recipeId,
-            ':title'     => $section['title'] ?? null,
+            ':title'     => isset($section['title']) ? mb_substr((string)$section['title'], 0, 255) : null,
             ':position'  => $sectionPosition++,
         ]);
         $sectionId = $sectionStmt->fetchColumn();
@@ -220,12 +270,13 @@ function saveStepSections(PDO $db, int $recipeId, array $stepSections): void {
         if (!empty($section['steps']) && is_array($section['steps'])) {
             foreach ($section['steps'] as $step) {
                 if (!is_string($step) || trim($step) === '') continue;
+                if ($globalStepNumber > RECIPE_LIMITS['steps']) break 2;
  
                 $stepStmt->execute([
                     ':recipe_id'   => $recipeId,
                     ':section_id'  => $sectionId,
                     ':step_number' => $globalStepNumber++,
-                    ':content'     => $step,
+                    ':content'     => mb_substr($step, 0, RECIPE_LIMITS['step_chars']),
                 ]);
             }
         }
@@ -254,7 +305,21 @@ function parseTypedIngredients(array $sections): array {
     return $sections;
 }
 
-function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSections): void {
+/**
+ * $learnAliases: remember "the recipe's word -> the matched food" in ingredient_aliases, which every
+ * user's nutrition matching uses. Only for imports (text from published recipe pages): from hand-typed
+ * recipes anyone could teach the matcher wrong links for everybody.
+ */
+function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSections, bool $learnAliases = false): void {
+    // Limits first (RECIPE_LIMITS), before the lines go to the parser service
+    $ingredientSections = array_values(array_filter(array_slice($ingredientSections, 0, RECIPE_LIMITS['sections']), 'is_array'));
+    $room = RECIPE_LIMITS['ingredients'];
+    foreach ($ingredientSections as &$section) {
+        $lines = array_slice(array_values((array)($section['ingredients'] ?? [])), 0, max(0, $room));
+        $room -= count($lines);
+        $section['ingredients'] = $lines;
+    }
+    unset($section);
     $db->prepare("DELETE FROM recipe_ingredients WHERE recipe_id = :recipe_id")
        ->execute([':recipe_id' => $recipeId]);
     $db->prepare("DELETE FROM ingredient_sections WHERE recipe_id = :recipe_id")
@@ -304,7 +369,7 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
     foreach ($ingredientSections as $section) {
         $sectionStmt->execute([
             ':recipe_id' => $recipeId,
-            ':title'     => $section['title'] ?? null,
+            ':title'     => isset($section['title']) ? mb_substr((string)$section['title'], 0, 255) : null,
             ':position'  => $sectionPosition++,
         ]);
         $sectionId = $sectionStmt->fetchColumn();
@@ -312,18 +377,21 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
  
         if (!empty($section['ingredients']) && is_array($section['ingredients'])) {
             foreach ($section['ingredients'] as $ingredient) {
+                if ($globalIngPosition > RECIPE_LIMITS['ingredients']) break 2;
+                if (!is_string($ingredient) && !is_array($ingredient)) continue;
+                if (is_string($ingredient)) $ingredient = mb_substr($ingredient, 0, RECIPE_LIMITS['line_chars']);
                 if (is_string($ingredient)) {
                     $raw = trim($ingredient);
                     if ($raw === '') continue;
                     $amount = null; $unit = null; $size = null; $name = $raw; $isSoft = '0';
                 } else {
-                    $raw = $ingredient['raw'] ?? '';
+                    $raw = mb_substr((string)($ingredient['raw'] ?? ''), 0, RECIPE_LIMITS['line_chars']);
                     if (trim($raw) === '') continue;
  
                     $amount = parseAmount($ingredient['amount'] ?? null);
-                    $unit   = $ingredient['unit'] ?? null;
-                    $size   = $ingredient['size'] ?? null;
-                    $name   = $ingredient['ingredient'] ?? $raw;
+                    $unit   = isset($ingredient['unit']) ? mb_substr((string)$ingredient['unit'], 0, 50) : null;
+                    $size   = isset($ingredient['size']) ? mb_substr((string)$ingredient['size'], 0, 50) : null;
+                    $name   = (string)($ingredient['ingredient'] ?? $raw);
                     $isSoft = !empty($ingredient['soft']) ? '1' : '0';
                 }
  
@@ -360,7 +428,7 @@ function saveIngredientSections(PDO $db, int $recipeId, array $ingredientSection
                 ]);
  
                 $matchedOn = trim(preg_replace('/[,(].*$/u', '', $name)) ?: $name;
-                if ($ingredientId && $match['name'] && normalizeName($match['name']) !== normalizeName($matchedOn)) {
+                if ($learnAliases && $ingredientId && $match['name'] && normalizeName($match['name']) !== normalizeName($matchedOn)) {
                     $aliasStmt = $db->prepare("
                         INSERT INTO ingredient_aliases (ingredient_id, alias)
                         VALUES (:ingredient_id, :alias)

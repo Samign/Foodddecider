@@ -24,6 +24,7 @@ require_once __DIR__ . '/includes/modules.php';
     <div id="recipe-search-list"></div>
     <div id="profile-results"></div>
     <script type="module" src="./assets/search.js"></script>
+    <?php getFooter(); ?>
     <script type="module" src="./assets/main.js"></script>
 </body>
 </html>

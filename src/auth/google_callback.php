@@ -17,7 +17,6 @@ function googleLoginProblem(string $message, int $status = 400): never {
     <meta name="robots" content="noindex">
     <?php getHeadAssets(); ?>
     <title>Sign-in problem - FoodDecider</title>
-    <style>.auth-problem { max-width: 32rem; margin: 18vh auto; padding: 0 1rem; } .auth-problem p { margin: 1rem 0; }</style>
 </head>
 <body>
     <main class="auth-problem">
@@ -50,8 +49,14 @@ try {
     googleLoginProblem('The sign-in expired or was started in another tab. Please try again.');
 }
 
+// "Connect Google": only for the same user who started it and is still logged in
+$connectUser = $claims['connect_user'] ?? null;
+if ($connectUser !== null && (string)($_SESSION['user_id'] ?? '') !== (string)$connectUser) {
+    googleLoginProblem('You were logged out before Google answered. Log in and try again.');
+}
+
 try {
-    $user = userForGoogle(db(), $claims);
+    $user = userForGoogle(db(), $claims, $connectUser);
 } catch (GoogleLoginRefused $e) {
     googleLoginProblem($e->getMessage(), 409);
 } catch (Throwable $e) {
@@ -61,6 +66,7 @@ try {
 
 session_regenerate_id(true);   // new session id on login
 $_SESSION['user_id'] = $user['id'];
+if ($connectUser !== null) $_SESSION['flash'] = 'Google is now connected to your account.';
 
 header('Location: ' . $claims['return']);
 exit;

@@ -33,10 +33,10 @@ function addRecipe($recipeData) {
         }
 
         $stmt->execute([
-            ':title' => $recipeData['name'] ?? 'Untitled Recipe',
+            ':title' => mb_substr(trim((string)($recipeData['name'] ?? '')), 0, RECIPE_LIMITS['title']) ?: 'Untitled Recipe',
             ':owner_id' => $_SESSION['user_id'],
-            ':description' => $recipeData['description'] ?? null,
-            ':link' => $recipeData['link'] ?? null,
+            ':description' => isset($recipeData['description']) ? mb_substr((string)$recipeData['description'], 0, RECIPE_LIMITS['description']) : null,
+            ':link' => isset($recipeData['link']) ? mb_substr((string)$recipeData['link'], 0, RECIPE_LIMITS['link']) : null,
             ':is_public' => $recipeData['public'] ?? '0',
             ':course_types' => $recipeData['course'] ?? '4',
             ':prep_time' => $recipeData['prep'] ?? null,
@@ -68,17 +68,20 @@ function addRecipe($recipeData) {
         }
         
         if (!empty($recipeData['ingredient_sections'])) {
-            saveIngredientSections($db, $recipeId, $recipeData['ingredient_sections']);
+            saveIngredientSections($db, $recipeId, $recipeData['ingredient_sections'], !empty($recipeData['imported']));
         }
 
         $db->commit();
 
         return $recipeId;
 
-    } catch (throwable $e) {
-        $db->rollback();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        // The details go to the log only: the exception text holds SQL, file paths and the stack trace
+        error_log('addRecipe: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(['error' => 'failed to create recipe' . $e]);
+        echo json_encode(['success' => false, 'error' => 'The recipe could not be saved. Check the fields and try again.']);
+        return null;
     }
 
 }

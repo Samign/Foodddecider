@@ -94,6 +94,7 @@ if (!$user) {
     }; ?>
 
     <script type="module" src="/assets/main.js"></script>
+    <?php getFooter(); ?>
     <script type="module" src="/assets/users.js"></script>
 </body>
 </html>

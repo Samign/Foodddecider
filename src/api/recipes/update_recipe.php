@@ -5,6 +5,8 @@ require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/upload_image.php';
 require_once __DIR__ . '/../../includes/helpers/recipe_helper.php';
 
+requirePost();
+
 $recipe_id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
 
 if (!$recipe_id) {
@@ -55,6 +57,12 @@ if ($tooLarge = requestTooLargeMessage()) {   // every field arrived empty: noth
 }
 
 // A photo that can't be used never blocks the save: keep the old photo and say why
+if ($problem = recipeInputProblem($input)) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'error' => $problem]);
+    exit;
+}
+
 $photoError = checkImageUpload($input['picture']);
 if ($photoError) {
     $input['picture'] = null;

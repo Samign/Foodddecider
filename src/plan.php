@@ -66,6 +66,7 @@ $loggedIn = isset($_SESSION['user_id']);
 
     <?php $loggedIn ? addEditModal() : getLoginModal(); ?>
 
+    <?php getFooter(); ?>
     <script type="module" src="/assets/main.js"></script>
 </body>
 </html>

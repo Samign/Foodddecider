@@ -9,4 +9,6 @@
 if (!headers_sent()) {
     header('Content-Type: application/json; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
+    // API answers are often personal (your lists, your plan): never kept by a browser or proxy cache
+    header('Cache-Control: no-store, private');
 }

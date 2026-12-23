@@ -1,4 +1,4 @@
-# Alternative to docker-compose.prod.yml for a computer at home (e.g. the one with the GPU):
+# How the site goes online, at home (e.g. the computer with the GPU) or on a VPS:
 # a Cloudflare Tunnel. No ports to open on your router, no fixed IP needed, HTTPS done by Cloudflare.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
@@ -13,6 +13,9 @@ services:
     container_name: recipe_tunnel
     restart: unless-stopped
     command: tunnel --no-autoupdate run
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
     depends_on:

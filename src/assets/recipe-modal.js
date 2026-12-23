@@ -218,13 +218,13 @@ function renderMacroWheel(macrosContainer, ingredientMacrosJson, servings = 1) {
                 <circle cx="50" cy="50" r="${RADIUS}" class="macro-ring-background"></circle>
                 <circle cx="50" cy="50" r="${RADIUS}" class="macro-ring-protein"
                     transform="rotate(-90 50 50)"
-                    style="stroke-dasharray: ${protArc} ${CIRCUMFERENCE}; stroke-dashoffset: ${protOffset}"></circle>
+                    stroke-dasharray="${protArc} ${CIRCUMFERENCE}" stroke-dashoffset="${protOffset}"></circle>
                 <circle cx="50" cy="50" r="${RADIUS}" class="macro-ring-carbs"
                     transform="rotate(-90 50 50)"
-                    style="stroke-dasharray: ${carbArc} ${CIRCUMFERENCE}; stroke-dashoffset: ${carbOffset}"></circle>
+                    stroke-dasharray="${carbArc} ${CIRCUMFERENCE}" stroke-dashoffset="${carbOffset}"></circle>
                 <circle cx="50" cy="50" r="${RADIUS}" class="macro-ring-fat"
                     transform="rotate(-90 50 50)"
-                    style="stroke-dasharray: ${fatArc} ${CIRCUMFERENCE}; stroke-dashoffset: ${fatOffset}"></circle>
+                    stroke-dasharray="${fatArc} ${CIRCUMFERENCE}" stroke-dashoffset="${fatOffset}"></circle>
                 <text x="50" y="48" text-anchor="middle" dominant-baseline="auto" class="macro-calories">${cal}</text>
                 <text x="50" y="58" text-anchor="middle" dominant-baseline="auto" class="macro-calories-label">kcal / serving</text>
             </svg>
@@ -455,7 +455,20 @@ function renderHeader(recipe) {
            ${share}
            <button type="button" class="btn" id="fork-recipe-button"><span class="material-symbols-outlined" aria-hidden="true">call_split</span>Fork</button>
            ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer nofollow" class="btn">
-               <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>Original</a>` : ''}`;
+               <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>Original</a>` : ''}
+           ${reportLink(recipe)}`;
+}
+
+// "Report": an email to the site's contact address about this recipe (EU Digital Services Act:
+// anyone must be able to report illegal content). The address comes from <meta name="contact-email">.
+function reportLink(recipe) {
+    const to = document.querySelector('meta[name="contact-email"]')?.content;
+    if (!to) return '';
+    const page = `${location.origin}/recipe/${Number(recipe.id)}`;
+    const subject = encodeURIComponent(`Report: recipe ${Number(recipe.id)}`);
+    const body = encodeURIComponent(`Recipe: ${page}\n\nWhat is wrong with it, and why:\n\n`);
+    return `<a class="btn danger-quiet" href="mailto:${escapeHtml(to)}?subject=${subject}&body=${body}">
+               <span class="material-symbols-outlined" aria-hidden="true">flag</span>Report</a>`;
 }
 
 // An imported recipe is someone else's: its owner archived it (and maybe changed it), they didn't write it
@@ -573,7 +586,7 @@ async function handleDelete(recipeId) {
     if (!await confirmDialog({ title: 'Delete recipe', message: 'Delete the recipe and everything on it? This can’t be undone.', confirmText: 'Delete', danger: true })) return;
 
     try {
-        await api('/api/recipes/delete_recipe.php', { query: { recipe_id: recipeId } });
+        await api('/api/recipes/delete_recipe.php', { method: 'POST', json: { recipe_id: recipeId } });
     } catch (error) {
         toast.error(error.message || 'Could not delete the recipe');
         return;

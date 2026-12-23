@@ -1,0 +1,15 @@
+# GitHub opens a pull request when a dependency has a new version or a security fix.
+version: 2
+updates:
+  - package-ecosystem: pip            # requirements.txt, requirements-dev.txt
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker         # base images in Dockerfile.php, Dockerfile.python
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose # image tags in docker-compose*.yml
+    directory: "/"
+    schedule:
+      interval: weekly

@@ -42,7 +42,8 @@ if ($method === 'GET') {
         ]);
     } catch (Exception $e) {
         http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Failed to fetch invitations. Error: ' . $e->getMessage()]);
+        error_log('invitations GET: ' . $e->getMessage());
+        echo json_encode(['success' => false, 'error' => 'Could not load invitations.']);
     }
     exit();
 }
@@ -51,7 +52,7 @@ if ($method === 'POST') {
     $rawInput = file_get_contents('php://input');
     $data = json_decode($rawInput, true);
 
-    $invitation_id = $data['invitation_id'] ?? null;
+    $invitation_id = filter_var($data['invitation_id'] ?? null, FILTER_VALIDATE_INT);
     $action = $data['action'] ?? null;
 
     if (!$invitation_id || !in_array($action, ['accept', 'decline'])) {
@@ -61,55 +62,45 @@ if ($method === 'POST') {
     }
     try {
         $db = db();
+        // One transaction, so FOR UPDATE really locks the invitation: a double click can't accept it twice
+        $db->beginTransaction();
         $stmt = $db->prepare("
             SELECT group_id, invited_user_id, can_edit, status
             FROM group_invitations
             WHERE id = :id AND invited_user_id = :user_id AND status = 'pending'
             FOR UPDATE
             ");
-        $stmt->execute([':id' => $invitation_id, ':user_id' => $_SESSION['user_id']]);
+        $stmt->execute([':id' => $invitation_id, ':user_id' => $current_user_id]);
         $invitation = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$invitation) {
+            $db->rollBack();
             http_response_code(404);
-            echo json_encode(['error' => 'Invitation not found or already responded to']);
+            echo json_encode(['success' => false, 'error' => 'Invitation not found or already responded to']);
             exit;
         }
 
+        $db->prepare("UPDATE group_invitations SET status = :status WHERE id = :id")
+           ->execute([':status' => $action === 'accept' ? 'accepted' : 'declined', ':id' => $invitation_id]);
+
         if ($action === 'accept') {
-            $stmt = $db->prepare("
-                UPDATE group_invitations
-                SET status = 'accepted'
-                WHERE id = :id
-            ");
-            $stmt->execute([':id' => $invitation_id]);
-
-            $canEdit = $invitation['can_edit'] == '1' ? 1 : 0;
-
-            $stmt = $db->prepare("
+            $db->prepare("
                 INSERT INTO group_members (group_id, member_id, edit_rights)
                 VALUES (:group_id, :user_id, :edit_rights)
-            ");
-            $stmt->execute([
-                ':group_id' => $invitation['group_id'],
-                ':user_id' => $_SESSION['user_id'],
-                ':edit_rights' => $canEdit
+                ON CONFLICT (group_id, member_id) DO NOTHING
+            ")->execute([
+                ':group_id'    => $invitation['group_id'],
+                ':user_id'     => $current_user_id,
+                ':edit_rights' => $invitation['can_edit'] ? 'true' : 'false',
             ]);
-
-            echo json_encode(['status' => 'success', 'message' => 'Invitation accepted']);
-        } elseif ($action === 'decline') {
-            $stmt = $db->prepare("
-                UPDATE group_invitations
-                SET status = 'declined'
-                WHERE id = :id
-            ");
-            $stmt->execute([':id' => $invitation_id]);
-
-            echo json_encode(['status' => 'success', 'message' => 'Invitation declined']);
         }
-    } catch (PDOException $e) {
+        $db->commit();
+
+        echo json_encode(['status' => 'success', 'message' => $action === 'accept' ? 'Invitation accepted' : 'Invitation declined']);
+    } catch (Throwable $e) {
+        if (isset($db) && $db->inTransaction()) $db->rollBack();
+        error_log('invitations POST: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Database error: ' . $e->getMessage()]);
+        echo json_encode(['success' => false, 'error' => 'Could not answer the invitation. Try again.']);
     }
 }
-?>

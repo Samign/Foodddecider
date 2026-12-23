@@ -1,6 +1,25 @@
+# Never copied into an image: anyone who got the image would get these.
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Git history and local tooling
+.git
+.github
+.gitignore
+*.patch
+
+# Data: database, models, logs, backups, users' photos
 redis_data
 pgdata
 ollama_data
 logs
 grafana_data
 prometheus_data
+backups
+*.dump
+src/uploads
+raw_data

@@ -4,7 +4,13 @@ require_once '../includes/db.php';
 require_once '../includes/helpers/recipe_helper.php';
 
 if (session_status() === PHP_SESSION_NONE) {
-    session_start(['read_and_close' => true]);   // read-only, so autocomplete doesn't lock the session
+    session_start([                                // read-only, so autocomplete doesn't lock the session
+        'read_and_close'  => true,
+        'cookie_httponly' => true,                 // same cookie settings as includes/session.php
+        'cookie_secure'   => siteIsHttps(),
+        'cookie_samesite' => 'Lax',
+        'use_strict_mode' => true,
+    ]);
 }
 header('Content-Type: application/json; charset=utf-8');
 

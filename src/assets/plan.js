@@ -137,6 +137,15 @@ function render() {
     renderSummary();
     const start = weekStart;
     daysEl.innerHTML = Array.from({ length: 7 }, (_, i) => dayHtml(addDays(start, i))).join('');
+    fillMeters(daysEl);
+}
+
+// Meter widths are set here, not with style="width:..." in the HTML: the Content-Security-Policy
+// forbids inline style attributes (style-src without 'unsafe-inline'); setting .style from script is allowed.
+function fillMeters(root) {
+    root.querySelectorAll('.meter > [data-pct]').forEach(bar => {
+        bar.style.width = `${Math.max(0, Math.min(100, Number(bar.dataset.pct) || 0))}%`;
+    });
 }
 
 function renderSummary() {
@@ -155,11 +164,12 @@ function renderSummary() {
                 ${goal ? `
                     <span class="meter" role="meter" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.round(avg)}"
                           aria-label="${m.label} per day against your goal">
-                        <span style="width:${percent(avg, goal)}%"></span>
+                        <span data-pct="${percent(avg, goal)}"></span>
                     </span>
                     <span class="metric-goal">Goal ${m.short(goal)} a day</span>` : ''}
             </div>`;
     }).join('');
+    fillMeters(metricsEl);
 
     const missing = items.filter(i => itemTotals(i).partial).length;
     noteEl.hidden = !missing;
@@ -179,7 +189,7 @@ function dayHtml(date) {
         const goal = goals[m.key];
         return `<span class="day-total day-${m.key}" title="${goal ? `${m.short(totals[m.key])} of ${m.short(goal)}` : ''}">
             ${m.short(totals[m.key])}
-            ${goal ? `<span class="meter small"><span style="width:${percent(totals[m.key], goal)}%"></span></span>` : ''}
+            ${goal ? `<span class="meter small"><span data-pct="${percent(totals[m.key], goal)}"></span></span>` : ''}
         </span>`;
     }).join('') : '';
 

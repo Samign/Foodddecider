@@ -1,38 +1,16 @@
-# Core API Framework
-fastapi==0.109.0
-uvicorn[standard]==0.27.0
-pydantic==2.5.3
-python-multipart==0.0.6
+# What the recipe parser service (src/api/LLM_Parser) needs at runtime. Pinned so a rebuild
+# gives the same versions; Dependabot (.github/dependabot.yml) proposes updates.
+# Tests and formatters are in requirements-dev.txt, so they don't ship in the image.
 
-# HTTP Client
-httpx==0.26.0
+# API
+fastapi==0.168.1
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
 
-beautifulsoup4==4.12.3
+# Fetching and reading recipe pages
+httpx==0.29.0
+beautifulsoup4==4.15.0
+json-repair==0.64.10
 
-# HTML Processing (optional but recommended)
-lxml==5.1.0
-
-#json
-json-repair
-
-# Database (for production)
-sqlalchemy==2.0.25
-asyncpg==0.29.0  # PostgreSQL async driver
-alembic==1.13.1  # Database migrations
-
-# Caching & Queue
-redis==5.0.1
-celery==5.3.6
-
-# Monitoring & Logging
-prometheus-client==0.19.0
-python-json-logger==2.0.7
-
-# Testing
-pytest==7.4.4
-pytest-asyncio==0.23.3
-httpx==0.26.0  # For testing async HTTP
-
-# Development
-black==24.1.1
-ruff==0.1.14
+# Course types and tags for the prompt
+asyncpg==0.32.0

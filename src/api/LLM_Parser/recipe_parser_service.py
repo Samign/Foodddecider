@@ -3,13 +3,12 @@ Production-grade Recipe Parser Service using Self-Hosted LLM
 Supports multiple inference backends (vLLM, TGI, Ollama)
 """
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, HttpUrl, Field
 from typing import Optional, List, Literal, Any
 import httpx
 import json
 from datetime import datetime
-import hashlib
 import logging
 import asyncpg
 from enum import Enum
@@ -35,7 +34,18 @@ except ImportError:                     # run directly: python recipe_parser_ser
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Recipe Parser API", version="1.0.0")
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    yield
+    await parser.llm_client.close()     # cleanup on shutdown
+
+
+# Internal service (only PHP calls it): no interactive /docs or /openapi.json
+app = FastAPI(title="Recipe Parser API", version="1.0.0", lifespan=lifespan,
+              docs_url=None, redoc_url=None, openapi_url=None)
 
 
 class InferenceBackend(str, Enum):
@@ -363,24 +373,57 @@ def drop_impossible_diet_tags(tags: List[str], ingredient_sections: List[dict]) 
 # http://db:5432, http://ollama:11434, cloud metadata (169.254.169.254) and so on.
 # Set ALLOW_PRIVATE_URLS=1 only for local testing.
 
+async def resolve_public_ip(host: str, port: int) -> str:
+    """The address to connect to for host: every address it resolves to must be public.
+    Raises HTTPException(400) for private, loopback, link-local... addresses or unknown hosts."""
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        raise HTTPException(status_code=400, detail="That site could not be found")
+    ips = [ipaddress.ip_address(info[4][0]) for info in infos]
+    if not ips:
+        raise HTTPException(status_code=400, detail="That site could not be found")
+    for ip in ips:
+        mapped = getattr(ip, "ipv4_mapped", None)     # ::ffff:10.0.0.1 is 10.0.0.1
+        if not ip.is_global or (mapped is not None and not mapped.is_global):
+            raise HTTPException(status_code=400, detail="That address is not a public website")
+    return str(ips[0])
+
+
 async def assert_public_url(url: str) -> None:
     parts = urlsplit(str(url))
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise HTTPException(status_code=400, detail="Only http(s) links can be imported")
     if os.getenv("ALLOW_PRIVATE_URLS") == "1":
         return
-    try:
-        infos = await asyncio.get_running_loop().getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        raise HTTPException(status_code=400, detail="That site could not be found")
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global:
-            raise HTTPException(status_code=400, detail="That address is not a public website")
+    await resolve_public_ip(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
 
 
-async def _check_request(request: httpx.Request) -> None:
-    await assert_public_url(str(request.url))      # runs again for every redirect
+class PublicOnlyTransport(httpx.AsyncHTTPTransport):
+    """Connects only to public addresses, and to exactly the address that was checked.
+
+    Checking the name first and letting httpx look it up again when connecting (as before) left a
+    gap: a hostile DNS server can answer with a public address the first time and 10.x / 172.x the
+    second ("DNS rebinding"), reaching the database, Ollama or Adminer on the Docker network.
+    Here the request goes to the checked IP; the Host header and TLS (SNI and the certificate check)
+    still use the real name. Every redirect passes through here too, so each hop is checked."""
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        url = request.url
+        if url.scheme not in ("http", "https") or not url.host:
+            raise HTTPException(status_code=400, detail="Only http(s) links can be imported")
+        if os.getenv("ALLOW_PRIVATE_URLS") == "1":
+            return await super().handle_async_request(request)
+
+        ip = await resolve_public_ip(url.host, url.port or (443 if url.scheme == "https" else 80))
+        pinned = httpx.Request(
+            request.method,
+            url.copy_with(host=ip),
+            headers=request.headers,               # keeps Host: the real name
+            stream=request.stream,
+            extensions={**request.extensions, "sni_hostname": url.host},
+        )
+        return await super().handle_async_request(pinned)
 
 
 MAX_PAGE_BYTES = 3 * 1024 * 1024
@@ -634,14 +677,18 @@ class RecipeParser:
 
     async def load_db_context(self) -> dict:
         """Course types and the tags the model should prefer (featured, then most used)."""
-        conn = await asyncpg.connect(os.getenv("DATABASE_URL", "postgresql://user:password@localhost:5432"))
+        conn = await asyncpg.connect(os.environ["DATABASE_URL"])   # a read-only role (db/init/006_roles.sh)
         try:
             courses = await conn.fetch("SELECT id, name FROM course_types ORDER BY display_order")
+            # Tag names are typed by users and go into the prompt: only featured tags and tags that at
+            # least 3 different people use, so one user can't plant instructions for the model
             tags = await conn.fetch("""
                 SELECT t.name
                 FROM tags t
                 LEFT JOIN recipe_tags rt ON rt.tag_id = t.id
+                LEFT JOIN recipes r ON r.id = rt.recipe_id
                 GROUP BY t.id
+                HAVING t.is_featured OR COUNT(DISTINCT r.owner_id) >= 3
                 ORDER BY t.is_featured DESC, COUNT(rt.recipe_id) DESC, t.name
                 LIMIT $1
             """, Config.PROMPT_TAG_LIST)
@@ -954,8 +1001,8 @@ class RecipeParser:
         attempts = [BROWSER_HEADERS, {**BROWSER_HEADERS, "User-Agent": FALLBACK_UA, "Sec-Fetch-Site": "cross-site",
                                       "Referer": "https://www.google.com/"}]
         last_error: Optional[Exception] = None
-        async with httpx.AsyncClient(timeout=30.0, max_redirects=5, http2=_HTTP2,
-                                     event_hooks={"request": [_check_request]}) as client:
+        async with httpx.AsyncClient(timeout=30.0, max_redirects=5,
+                                     transport=PublicOnlyTransport(http2=_HTTP2)) as client:
             for headers in attempts:
                 try:
                     async with client.stream("GET", str(url), headers=headers, follow_redirects=True) as response:
@@ -1110,17 +1157,11 @@ class RecipeParser:
             raise HTTPException(status_code=500, detail="Failed to parse recipe from LLM response")
         except Exception as e:
             logger.error(f"Error creating Recipe object: {e}")
-            raise HTTPException(status_code=500, detail=f"Failed to validate recipe data: {str(e)}")
+            raise HTTPException(status_code=500, detail="Failed to validate recipe data")
 
 
 # Initialize parser
 parser = RecipeParser()
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanup on shutdown"""
-    await parser.llm_client.close()
 
 
 @app.get("/")
@@ -1136,14 +1177,14 @@ async def root():
 
 @app.get("/health")
 async def health():
-    """Detailed health check"""
+    """Cheap check for the Docker health check (every 30 s): is the LLM server answering?
+    It used to run a full generation every time, which kept the GPU busy for nothing."""
     try:
-        # Quick test to LLM backend
-        test_response = await parser.llm_client.generate("Reply with OK")
-        llm_healthy = "ok" in test_response.lower()
-    except:
+        base = Config.OLLAMA_URL.rsplit("/api/", 1)[0]
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            llm_healthy = (await client.get(f"{base}/api/tags")).status_code == 200
+    except Exception:
         llm_healthy = False
-    
     return {
         "api": "healthy",
         "llm_backend": "healthy" if llm_healthy else "unhealthy",
@@ -1175,8 +1216,8 @@ async def parse_recipe_endpoint(request: ParseRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Unexpected error parsing recipe: {e}")
-        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+        logger.error(f"Unexpected error parsing recipe: {e!r}")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 class TranslateRequest(BaseModel):
@@ -1206,39 +1247,6 @@ async def parse_lines_endpoint(request: ParseLinesRequest):
     return {"ingredients": [parse_ingredient_line(line[:500]) for line in request.lines]}
 
 
-@app.post("/parse/batch")
-async def parse_batch(urls: List[HttpUrl], background_tasks: BackgroundTasks):
-    """
-    Parse multiple recipes asynchronously
-    Returns immediately with job IDs
-    """
-    job_ids = []
-    
-    for url in urls:
-        # Generate job ID
-        job_id = hashlib.md5(f"{url}{datetime.utcnow()}".encode()).hexdigest()
-        job_ids.append(job_id)
-        
-        # Add to background tasks (in production, use Celery instead)
-        background_tasks.add_task(parse_and_store, str(url), job_id)
-    
-    return {
-        "status": "processing",
-        "job_ids": job_ids,
-        "message": "Check /jobs/{job_id} for status"
-    }
-
-
-async def parse_and_store(url: str, job_id: str):
-    """Background task to parse and store recipe"""
-    try:
-        recipe = await parser.parse_recipe(url)
-        # Store in database (implement your storage logic here)
-        logger.info(f"Successfully parsed recipe from {url} (job: {job_id})")
-    except Exception as e:
-        logger.error(f"Failed to parse recipe from {url} (job: {job_id}): {e}")
-
-
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host="127.0.0.1", port=8001)   # Docker runs it with --host 0.0.0.0 (Dockerfile.python)

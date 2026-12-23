@@ -5,8 +5,16 @@ require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/recipe_adder.php';
 require_once __DIR__ . '/../../includes/upload_image.php';
 require_once __DIR__ . '/../../includes/helpers/recipe_helper.php';
+require_once __DIR__ . '/../../includes/rate_limit.php';
 
 header('Content-Type: application/json; charset=utf-8');
+requirePost();
+
+// Each import runs the LLM for up to two minutes: a few per user, so nobody can tie up the GPU
+$who = 'import-user:' . $_SESSION['user_id'];
+if (!rateLimitAllow($who . ':min', 3, 60) || !rateLimitAllow($who . ':hour', 30, 3600)) {
+    rateLimitRefuse('You’ve imported a lot of recipes in a short time. Wait a few minutes and try again.', 300);
+}
 
 /**
  * Ask the parser service (src/api/LLM_Parser) to read a recipe page.

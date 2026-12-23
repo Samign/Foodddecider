@@ -5,6 +5,12 @@ require_once __DIR__ . '/../../includes/session.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 
+if (empty($_SESSION['user_id'])) {   // every action here needs a logged-in user
+    http_response_code(401);
+    echo json_encode(['success' => false, 'error' => 'Log in to use groups']);
+    exit;
+}
+
 if ($method === 'GET') {
     try {
         $db = db();
@@ -139,6 +145,16 @@ if ($method === 'POST' && ($_POST['action'] ?? '') === 'leave') {
     $members = $_POST['members'] ?? [];
     $group_name = trim($_POST['group_name'] ?? '');
 
+    if (mb_strlen($group_name) > 255) {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'message' => 'Group name is too long.']);
+        exit;
+    }
+    if (is_array($members) && count($members) > 50) {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'message' => 'Invite at most 50 people at a time.']);
+        exit;
+    }
     if (empty($group_name)) {
         echo json_encode(['success' => false, 'message' => 'Group name is required.']);
         exit;
@@ -160,7 +176,7 @@ if ($method === 'POST' && ($_POST['action'] ?? '') === 'leave') {
         $stmt->execute([':group_id' => $groupId, ':user_id' => $_SESSION['user_id'], ':edit_rights' => true]);
     
         if (is_array($members) && $members) {
-            $stmtFindUser = $db->prepare("SELECT id FROM users WHERE username = :username");
+            $stmtFindUser = $db->prepare("SELECT id FROM users WHERE lower(username) = :username");
             $stmtInvite = $db->prepare("
             INSERT INTO group_invitations (group_id, invited_by_user_id, invited_user_id, can_edit, status)
             VALUES (:group_id, :invited_by_user_id, :invited_user_id, :can_edit, :status)");
@@ -210,9 +226,9 @@ if ($method === 'POST' && ($_POST['action'] ?? '') === 'leave') {
         if ($db->inTransaction()) {
             $db->rollBack();
         }
-        echo json_encode(['success' => false, 'message' => 'Error creating group: ' . $e->getMessage()]);
+        error_log('groups create: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'The group could not be created. Try again.']);
     }
     exit;
 }
-
-?>

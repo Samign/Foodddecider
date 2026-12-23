@@ -8,3 +8,5 @@ prometheus_data
 raw_data/
 uploads/
 backups/
+__pycache__/
+*.pyc

@@ -1,4 +1,15 @@
 <?php
+// Who runs the site and how to reach them: shown in the privacy policy, the terms and the footer,
+// and used for reports of illegal content (EU Digital Services Act). CONTACT_EMAIL in .env overrides.
+const SITE_OWNER_NAME = 'Samuel Ignell';
+const SITE_CONTACT_EMAIL_DEFAULT = 'samuelignell@hotmail.com';
+
+function siteContactEmail(): string
+{
+    $email = getenv('CONTACT_EMAIL');
+    return ($email !== false && filter_var($email, FILTER_VALIDATE_EMAIL)) ? $email : SITE_CONTACT_EMAIL_DEFAULT;
+}
+
 function env(string $key, bool $required = true): string
 {
     $value = getenv($key);

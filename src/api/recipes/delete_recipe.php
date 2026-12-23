@@ -4,7 +4,10 @@ require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/require_login.php';
 require_once __DIR__ . '/../../includes/upload_image.php';
 
-$recipe_id = $_GET['recipe_id'] ?? null; 
+// POST only: a GET could be triggered by a link or redirect on another site (CSRF)
+requirePost();
+$body = json_decode(file_get_contents('php://input'), true);
+$recipe_id = $_POST['recipe_id'] ?? (is_array($body) ? ($body['recipe_id'] ?? null) : null);
 
 $validated_recipe_id = filter_var($recipe_id, FILTER_VALIDATE_INT);
 

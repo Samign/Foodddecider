@@ -7,6 +7,8 @@ require_once __DIR__ . '/../../includes/upload_image.php';
 require_once __DIR__ . '/../../includes/recipe_adder.php';
 require_once __DIR__ . '/../../includes/helpers/recipe_helper.php';
 
+requirePost();
+
 $input = fetchRecipeInput();
 
 /** The recipe being forked, if it exists and this user may see it (otherwise no link is stored). */
@@ -27,6 +29,12 @@ if ($tooLarge = requestTooLargeMessage()) {
 
 // A photo that can't be used never blocks the recipe: save without it and say why.
 // (The browser normally refuses it when it's chosen, see assets/photo-check.js.)
+if ($problem = recipeInputProblem($input)) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'error' => $problem]);
+    exit;
+}
+
 $photoError = checkImageUpload($input['picture']);
 if ($photoError) {
     $input['picture'] = null;

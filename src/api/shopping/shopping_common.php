@@ -28,19 +28,23 @@ function requireUser() {
 /**
  * A user can use a list if they own it, or if it is shared with a group they are in.
  * Every list and item call goes through this, including polling.
- * ADJUST group_members to your real membership table (group_id, member_id).
+ * Returns whether they may also change it: the owner always, a group member only with edit rights
+ * in a group the list is shared with (group_members.edit_rights, set when they were invited).
  */
-function requireListAccess(PDO $db, $userId, int $listId): void {
+function requireListAccess(PDO $db, $userId, int $listId): bool {
     $stmt = $db->prepare("
-        SELECT 1 FROM shopping_lists l
+        SELECT (l.user_id = :user) AS is_owner,
+               COALESCE(BOOL_OR(gm.edit_rights), false) AS group_edit,
+               COUNT(gm.member_id) AS via_groups
+        FROM shopping_lists l
+        LEFT JOIN shopping_list_groups sg ON sg.list_id = l.id
+        LEFT JOIN group_members gm ON gm.group_id = sg.group_id AND gm.member_id = :user
         WHERE l.id = :list
-          AND (l.user_id = :user
-               OR EXISTS (SELECT 1
-                          FROM shopping_list_groups sg
-                          JOIN group_members gm ON gm.group_id = sg.group_id
-                          WHERE sg.list_id = l.id AND gm.member_id = :user))
+        GROUP BY l.id, l.user_id
     ");
     bindAll($stmt, ['list' => $listId, 'user' => $userId]);
     $stmt->execute();
-    if (!$stmt->fetchColumn()) respond(['error' => 'Forbidden'], 403);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row || (!$row['is_owner'] && (int)$row['via_groups'] === 0)) respond(['error' => 'Forbidden'], 403);
+    return (bool)$row['is_owner'] || (bool)$row['group_edit'];
 }

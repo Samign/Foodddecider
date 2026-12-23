@@ -48,8 +48,10 @@ if ($request_method === 'POST') {
         'action'             => $_POST['action'] ?? null,
         'course_types'       => $courses,
         'ingredients_match'  => (($_POST['ingredients_match'] ?? 'all') === 'any') ? 'any' : 'all',
-        'time'               => $_POST['time'] ?? null,
-        'include_cook_time'  => $_POST['include_cook_time'] ?? null,
+        // Whole minutes or nothing. ZAP's "SQL injection" on this field was a false positive (the value is
+        // a bound parameter, and "30/2" became 30, never 15), but junk is now dropped instead of guessed at
+        'time'               => filter_var($_POST['time'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100000]]) ?: null,
+        'include_cook_time'  => !empty($_POST['include_cook_time']),
         'public'             => $_POST['public'] ?? '0',
         'order_by'           => $_POST['order_by'] ?? null,
         'category'           => $_POST['category'] ?? null,

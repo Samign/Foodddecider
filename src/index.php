@@ -106,6 +106,7 @@ if (preg_match('~^recipe/(\d+)~', $requestUri, $matches)) {
         echo addEditModal();
     } ?>
     
+    <?php getFooter(); ?>
     <script type="module" src="/assets/main.js"></script>
 </body>
 </html>

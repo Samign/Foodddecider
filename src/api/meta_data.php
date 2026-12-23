@@ -35,27 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
-
-    if (empty($data['name'])) {
-        http_response_code(400);
-        echo json_encode(['error' => 'Tag name required']);
-        exit;
-    }
-
-    $stmt = $pdo->prepare("
-    INSERT INTO tags (name)
-    VALUES (:name)
-    ON CONFLICT (name) DO UPDATE SET name = tags.name
-    RETURNING id
-    ");
-    $stmt->execute([
-        trim($data['name'])
-    ]);
-
-    echo json_encode([
-        'id' => $tagID,
-        'name' => trim($data['name'])
-    ]);
-}
+// Tags are created when a recipe is saved (saveTags() in includes/helpers/recipe_helper.php).
+// The POST that used to be here let anyone, logged in or not, add tags directly.
+http_response_code(405);
+echo json_encode(['error' => 'Method not allowed']);

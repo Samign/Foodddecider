@@ -1,4 +1,9 @@
 <?php
+// Command line only (docker compose exec php php ...). nginx doesn't serve this folder either.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
 
 require_once __DIR__ . '/../../../includes/db.php';
 

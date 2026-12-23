@@ -1,6 +1,65 @@
 /* assets/style.css: the one stylesheet for FoodDecider. */
 
-@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=add,add_a_photo,add_shopping_cart,arrow_forward,bookmark,calendar_add_on,call_split,check_circle,chef_hat,chevron_left,chevron_right,circle,close,cooking,content_copy,dark_mode,delete,edit,edit_note,family_group,filter_list,fitness_center,flag,fork_chart,group,group_add,light_mode,link,logout,menu_book,open_in_new,person,publish,question_mark,receipt_long,remove,search,segment,share,shuffle,sort,timer,visibility");
+/* Fonts are served from this site (assets/fonts/), not from Google: loading them from
+   fonts.googleapis.com sent every visitor's IP address to Google (GDPR; see privacy.php).
+   Figtree and Newsreader: SIL Open Font License. Material Symbols: Apache 2.0 (licenses in assets/fonts/).
+   The icon font only holds the icons the site uses (assets/fonts/icons.txt). A new icon? Add its
+   name there and rebuild the font with tools/subset_icons.py (see the top of that file). */
+@font-face {
+    font-family: "Figtree";
+    font-style: normal;
+    font-weight: 300 900;
+    font-display: swap;
+    src: url("fonts/figtree-latin-wght-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+    font-family: "Figtree";
+    font-style: normal;
+    font-weight: 300 900;
+    font-display: swap;
+    src: url("fonts/figtree-latin-ext-wght-normal.woff2") format("woff2");
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url("fonts/newsreader-latin-opsz-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url("fonts/newsreader-latin-ext-opsz-normal.woff2") format("woff2");
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: italic;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url("fonts/newsreader-latin-opsz-italic.woff2") format("woff2");
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: italic;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url("fonts/newsreader-latin-ext-opsz-italic.woff2") format("woff2");
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+    font-family: "Material Symbols Outlined";
+    font-style: normal;
+    font-weight: 100 700;
+    font-display: block;
+    src: url("fonts/material-symbols-outlined.woff2") format("woff2");
+}
 
 /* ===================================================================
    Tokens
@@ -187,6 +246,22 @@ a {
     gap: 1rem;
 }
 
+/* What Google's icon stylesheet used to add: turns "chef_hat" into the icon */
+.material-symbols-outlined {
+    font-family: "Material Symbols Outlined";
+    font-weight: normal;
+    font-style: normal;
+    font-size: 24px;
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    display: inline-block;
+    white-space: nowrap;
+    word-wrap: normal;
+    direction: ltr;
+    font-feature-settings: "liga";
+    -webkit-font-smoothing: antialiased;
+}
 .material-symbols-outlined {
     font-variation-settings: 'FILL' 0, 'wght' 350, 'GRAD' 0, 'opsz' 24;
     user-select: none;
@@ -646,6 +721,24 @@ select.in-t { appearance: auto; cursor: pointer; }
     text-decoration: none;
 }
 #profile-modal a:hover { color: var(--berry); }
+/* One item per line: with Account and privacy added, a row got crowded */
+#profile-modal .flex { flex-direction: column; align-items: flex-start; gap: .1rem; }
+#profile-modal .menu-form { margin: 0; padding: 0; }   /* .modal form adds padding */
+#profile-modal .menu-link {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    margin: 0;
+    padding: 0.4rem 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+#profile-modal .menu-link:hover { color: var(--berry); }
 
 .user-info {
     margin-bottom: 0.5rem;
@@ -1828,6 +1921,9 @@ button.saves:hover { background-color: var(--card); border-color: transparent; c
 .auth-or { display: flex; align-items: center; gap: .8rem; color: var(--mute); font-size: .85rem; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .auth-google { width: 100%; padding: .7rem; }
+.auth-terms { display: flex; gap: .5rem; align-items: flex-start; font-size: .88rem; color: var(--ink); line-height: 1.4; }
+.auth-terms input { margin-top: .2rem; flex: none; }
+.auth-legal { margin: .6rem 0 0; font-size: .8rem; color: var(--mute); text-align: center; }
 
 /* ===================================================================
    Shopping list
@@ -2472,3 +2568,63 @@ button.saves:hover { background-color: var(--card); border-color: transparent; c
 .origin-book #book_title { grid-column: 1 / -1; }
 .origin-link[hidden], .origin-book[hidden] { display: none; }
 .recipe-source-book { font-style: italic; }
+
+/* ===================================================================
+   Messages after a redirect, footer, account and legal pages
+   =================================================================== */
+.flash {
+    max-width: 40rem;
+    margin: 1rem auto 0;
+    padding: .7rem 1rem;
+    border-radius: 12px;
+    background: var(--dill-t);
+    color: var(--ink);
+    font-weight: 500;
+}
+.flash-error { background: var(--berry-t); color: var(--berry-d); }
+
+.site-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .4rem 1.4rem;
+    margin: 3rem auto 2rem;
+    padding: 0 1rem;
+    font-size: .88rem;
+}
+.site-foot a { color: var(--mute); text-decoration: none; }
+.site-foot a:hover { color: var(--berry); text-decoration: underline; }
+
+.text-page {
+    max-width: 44rem;
+    margin: 2rem auto;
+    padding: 0 1.25rem;
+    line-height: 1.6;
+}
+.text-page h1 { font-size: 2.2rem; margin: 0 0 .4rem; }
+.text-page h2 { font-size: 1.35rem; margin: 2rem 0 .5rem; }
+.text-page .rv-muted, .text-page .updated { color: var(--mute); }
+.text-page table { width: 100%; border-collapse: collapse; margin: .5rem 0 1rem; font-size: .92rem; }
+.text-page th, .text-page td { text-align: left; vertical-align: top; padding: .45rem .5rem; border-bottom: 1px solid var(--line); }
+.text-page a { color: var(--berry-d); }
+
+.account-card {
+    margin: 1.25rem 0;
+    padding: 1.1rem 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--card);
+}
+.account-card h2 { margin-top: 0; }
+.account-card form { display: grid; gap: .7rem; max-width: 26rem; }
+.account-card .check { display: flex; gap: .5rem; align-items: flex-start; }
+.account-card.danger { border-color: var(--berry-t); }
+.account-facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; }
+.account-facts dt { color: var(--mute); }
+.account-facts dd { margin: 0; }
+
+/* Were inline style="..." attributes: the CSP forbids those (style-src without 'unsafe-inline') */
+.contents { display: contents; }
+.auth-google-icon { vertical-align: -3px; margin-right: .5rem; }
+.auth-problem { max-width: 32rem; margin: 18vh auto; padding: 0 1rem; }
+.auth-problem p { margin: 1rem 0; }

@@ -9,10 +9,12 @@ The recipe import uses a local LLM (Ollama, llama3.1 8B). That decides most of i
 
 | Where | Cost | Recipe import | Setup |
 |---|---|---|---|
-| **Your own PC with the GPU + Cloudflare Tunnel** | free (+ domain) | fast | `docker-compose.tunnel.yml`, no router changes |
-| **A normal VPS** (Hetzner CX32 / CPX31, DigitalOcean 4–8 GB) | ~€8–20/month | slow on CPU: about 1–3 min per import | `docker-compose.prod.yml` |
-| **A GPU VPS** | €100+/month | fast | `docker-compose.prod.yml` |
+| **Your own PC with the GPU** | free (+ domain) | fast | no router changes |
+| **A normal VPS** (Hetzner CX32 / CPX31, DigitalOcean 4–8 GB) | ~€8–20/month | slow on CPU: about 1–3 min per import | no open ports needed either |
+| **A GPU VPS** | €100+/month | fast | |
 
+All of them run the same way: behind a Cloudflare Tunnel (`docker-compose.tunnel.yml`), which does
+HTTPS and means no port on the machine is open to the internet.
 For a hobby site the first option is usually the best. The PC has to stay on, though.
 Give the machine at least **8 GB RAM**, because the model alone needs about 5 GB, and **25 GB disk**.
 
@@ -20,8 +22,7 @@ Give the machine at least **8 GB RAM**, because the model alone needs about 5 GB
 
 Buy one from any registrar (Cloudflare, Namecheap, Porkbun...). In the examples it's `fooddecider.com`.
 
-- **VPS:** add an `A` record `fooddecider.com → your server's IP`. Optionally add `www` too.
-- **Cloudflare Tunnel:** move the domain's DNS to Cloudflare. The tunnel then makes the record for you (step 4b).
+Move the domain's DNS to Cloudflare. The tunnel then makes the record for you (step 4).
 
 ## 3. Get the code and the settings onto the server
 
@@ -37,9 +38,11 @@ nano .env            # fill in everything, see below
 
 In `.env`:
 
-- `POSTGRES_PASSWORD`: make it long and random (`openssl rand -base64 32`).
+- `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `PARSER_DB_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`: four different
+  long random passwords, letters and digits only (`openssl rand -hex 32`; base64 passwords can contain
+  `/`, which breaks the database URL). The site and the parser log in with their own limited database
+  roles, not the superuser (`db/init/007_roles.sh`).
 - `APP_URL=https://fooddecider.com`: the exact public address, with no slash at the end.
-- `DOMAIN=fooddecider.com`
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: from step 5. Until you fill them in, the Google button is hidden.
 
 Uploaded photos are written by PHP (user `www-data`, id 33):
@@ -50,25 +53,7 @@ mkdir -p src/uploads && sudo chown -R 33:33 src/uploads
 
 Then pull the model once with `./setup.sh`. On a machine without a GPU, it also switches Ollama to CPU.
 
-## 4a. Start it: VPS (Caddy does HTTPS)
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-```
-
-Caddy answers on ports 80 and 443, fetches the HTTPS certificate by itself the first time the
-site is opened, and renews it. Open the firewall for web and SSH only:
-
-```bash
-sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw allow 443/udp && sudo ufw enable
-```
-
-Docker skips `ufw` for published ports. That's why adminer, grafana, prometheus, ollama and
-the parser API are bound to `127.0.0.1` in `docker-compose.yml`, so only the server itself can reach them.
-To look at them from your own computer, use an SSH tunnel:
-`ssh -L 3000:localhost:3000 -L 8080:localhost:8080 you@server`, then open http://localhost:3000.
-
-## 4b. Start it: home PC (Cloudflare Tunnel)
+## 4. Start it (Cloudflare Tunnel)
 
 1. In the Cloudflare dashboard, go to **Zero Trust → Networks → Tunnels → Create a tunnel** (Cloudflared).
 2. Copy the token into `.env` as `CLOUDFLARE_TUNNEL_TOKEN=...`.
@@ -79,7 +64,15 @@ To look at them from your own computer, use an SSH tunnel:
 docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
 ```
 
-You don't need to open any ports on the router. Cloudflare handles HTTPS.
+You don't need to open any ports on the router or the server. Cloudflare handles HTTPS.
+
+Everything else (adminer, grafana, prometheus, ollama, the parser API and nginx itself) is bound to
+`127.0.0.1` in `docker-compose.yml`, so only the machine itself can reach it. On a VPS, use an SSH
+tunnel to look at them from your own computer: `ssh -L 3000:localhost:3000 -L 8080:localhost:8080 you@server`,
+then open http://localhost:3000.
+
+In the Cloudflare dashboard, also turn on **SSL/TLS → Edge Certificates → Always Use HTTPS**. nginx
+sends the HSTS header itself when Cloudflare reports the visit came over HTTPS.
 
 ## 5. Google sign-in
 
@@ -88,6 +81,8 @@ You don't need to open any ports on the router. Cloudflare handles HTTPS.
    - User type **External**, app name **FoodDecider**, your support email.
    - Authorized domain: `fooddecider.com`.
    - Scopes: `openid`, `email`, `profile`. These are the default ones and need no review from Google.
+   - App home page `https://fooddecider.com`, privacy policy `https://fooddecider.com/privacy`,
+     terms of service `https://fooddecider.com/terms`.
    - **Publish the app** ("In production"). While it's in "Testing", only the test users you list can sign in.
 3. Open **Credentials → Create credentials → OAuth client ID**:
    - Application type **Web application**.
@@ -97,13 +92,16 @@ You don't need to open any ports on the router. Cloudflare handles HTTPS.
    - For testing locally, also add `http://localhost:8081/auth/google_callback.php` and set
      `APP_URL=http://localhost:8081` in your local `.env`.
 4. Copy the client ID and secret into `.env`, then restart PHP:
-   `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d php`
+   `docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d php`
 
 How accounts work:
 
 - **New Google user:** they get an account with a username from their name (`anna.svensson`) and their Google photo as profile picture.
-- **Existing account with the same email:** Google is added to that account, so they can log in either way. This only happens when Google has verified the email.
-- **Google-only users:** if they try the password form, they're told to use "Continue with Google".
+- **Existing account with the same email:** refused, with a message to log in with the password and then
+  choose **Connect Google** under Account and privacy (`/account`). It is never linked automatically:
+  sign-up doesn't verify email addresses, so someone could have registered that address with a
+  password they know, and would then have shared the real owner's account.
+- **Google-only users:** the password form says the email/password don't match, and to use "Continue with Google" if they signed up with it.
 - The database change this needs (one user can have a password *and* Google) is made automatically
   on the first Google login. It's also in `db/init/005_google_auth.sql`, which a new database runs automatically.
 
@@ -155,10 +153,8 @@ for example with rclone to Backblaze B2 or Google Drive.
 
 ```bash
 git pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
 ```
-
-(Use the tunnel file instead of the prod file if that's how you run it.)
 
 ## Troubleshooting
 
@@ -169,5 +165,39 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 | Logging in "works" but you're not logged in | `APP_URL` is `https://...`, so the session cookie is HTTPS-only. Open the site over https, or set `APP_URL=http://localhost:8081` locally. |
 | No Google button | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are empty, or PHP wasn't restarted after editing `.env`. |
 | Discord shows no picture | The recipe has no photo, or it's private. Check with the `curl` above. The `og:image` address must start with your real `https://` domain, which comes from `APP_URL`. |
-| Caddy can't get a certificate | The DNS record doesn't point at the server yet, or ports 80/443 are blocked. Check with `docker logs recipe_caddy`. |
 | Photos fail to save | `sudo chown -R 33:33 src/uploads` |
+
+
+## Security fixes of December 2026: upgrading an existing install
+
+The site now uses its own database roles, a separate Grafana password, self-hosted fonts and a few new
+tables. New installs get all of it from `db/init/`. For a site that is already running:
+
+```bash
+git pull                                  # or apply the patch
+nano .env                                 # add APP_DB_USER=fooddecider_app, APP_DB_PASSWORD,
+                                          # PARSER_DB_PASSWORD, GRAFANA_ADMIN_PASSWORD (see .env.example)
+
+# 1. Pin the database image to the major version your data was made with
+docker compose exec db postgres --version   # e.g. "postgres (PostgreSQL) 18.1" -> image: postgres:18
+nano docker-compose.yml
+
+# 2. Database changes, then the roles (the db container must be recreated to see the new passwords)
+docker compose exec -T db psql -U "$(grep ^POSTGRES_USER .env | cut -d= -f2)" \
+    -d "$(grep ^POSTGRES_DB .env | cut -d= -f2)" < db/init/006_security.sql
+docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d db
+docker compose exec -T db bash -s < db/init/007_roles.sh
+
+# 3. Rebuild and restart everything (new PHP settings, new Python packages, new nginx rules)
+docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
+```
+
+`006_security.sql` prints a notice if two existing usernames or emails differ only in case
+("Anna" and "anna"); rename one and run it again. Until `APP_DB_PASSWORD` is set, PHP still works with
+the superuser and writes a warning to the log (`docker compose logs php`).
+
+In Google Cloud, add the privacy policy and terms links to the OAuth consent screen (step 5.2).
+If the site runs on a rented server (VPS), add the hosting company next to Cloudflare in `src/privacy.php`
+("Other companies involved"): it holds the data too.
+
+See `SECURITY.md` for how to report a vulnerability and what to do if data leaks.

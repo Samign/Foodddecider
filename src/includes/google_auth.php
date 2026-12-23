@@ -8,8 +8,11 @@
  *
  * Accounts:
  *   - Seen this Google account before (auth_providers.provider_user_id = Google's "sub") -> that user.
- *   - Else an account with the same email, and Google has verified that email -> link Google to it,
- *     so people who signed up with a password can use either.
+ *   - Started while logged in ("Connect Google" on /account) -> Google is added to that account.
+ *   - Else an account with the same email already exists -> refused, NOT linked. Sign-up doesn't
+ *     verify email addresses, so anyone could have created that account with someone else's address
+ *     and a password they know; linking would hand them the real owner's account later.
+ *     The owner logs in with their password and connects Google from /account instead.
  *   - Else a new account: username from their name, their Google photo as profile picture.
  *
  * Needs in .env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and APP_URL (see DEPLOY.md).
@@ -51,8 +54,11 @@ function base64UrlDecode(string $text): string|false {
     return base64_decode(strtr($text, '-_', '+/') . str_repeat('=', (4 - strlen($text) % 4) % 4), true);
 }
 
-/** The Google address to send the visitor to. Remembers state, nonce and PKCE verifier in the session. */
-function googleStartUrl(string $returnPath): string {
+/**
+ * The Google address to send the visitor to. Remembers state, nonce and PKCE verifier in the session.
+ * $connectUserId: the logged-in user who asked to add Google to their account (null = log in / sign up).
+ */
+function googleStartUrl(string $returnPath, ?string $connectUserId = null): string {
     $state    = base64UrlEncode(random_bytes(24));
     $nonce    = base64UrlEncode(random_bytes(24));
     $verifier = base64UrlEncode(random_bytes(48));
@@ -63,6 +69,7 @@ function googleStartUrl(string $returnPath): string {
         'verifier' => $verifier,
         'return'   => safeReturnPath($returnPath),
         'started'  => time(),
+        'connect'  => $connectUserId,
     ];
 
     return GOOGLE_AUTH_URL . '?' . http_build_query([
@@ -134,6 +141,7 @@ function googleFinish(string $code, string $state): array {
     if (empty($claims['sub']) || empty($claims['email']))             throw new RuntimeException('no account id or email');
 
     $claims['return'] = $saved['return'];
+    $claims['connect_user'] = $saved['connect'] ?? null;
     return $claims;
 }
 
@@ -185,46 +193,50 @@ function usernameFromGoogle(PDO $db, array $claims): string {
 }
 
 /**
- * The user id for this Google account: existing, linked by email, or newly created.
+ * The user id for this Google account: existing, connected to the logged-in user, or newly created.
  * Throws GoogleLoginRefused with a message for the visitor when it can't be done.
+ * $connectUserId: set when a logged-in user started "Connect Google" (see googleStartUrl()).
  */
 class GoogleLoginRefused extends RuntimeException {}
 
-function userForGoogle(PDO $db, array $claims): array {
+function userForGoogle(PDO $db, array $claims, ?string $connectUserId = null): array {
     ensureGoogleAuthSchema($db);
     $sub = (string)$claims['sub'];
     $email = trim((string)$claims['email']);
-    $verified = ($claims['email_verified'] ?? false) === true || ($claims['email_verified'] ?? '') === 'true';
 
     // 1. Seen before
     $stmt = $db->prepare("SELECT user_id FROM auth_providers WHERE provider = 'google' AND provider_user_id = :sub");
     $stmt->execute([':sub' => $sub]);
-    if ($id = $stmt->fetchColumn()) return ['id' => $id, 'new' => false];
+    if ($id = $stmt->fetchColumn()) {
+        if ($connectUserId !== null && (string)$id !== (string)$connectUserId) {
+            throw new GoogleLoginRefused('That Google account is already used by another FoodDecider account.');
+        }
+        return ['id' => $id, 'new' => false];
+    }
+
+    // 2. A logged-in user connecting Google to their own account (they proved who they are by logging in)
+    if ($connectUserId !== null) {
+        $other = $db->prepare("SELECT 1 FROM auth_providers WHERE user_id = :id AND provider = 'google'");
+        $other->execute([':id' => $connectUserId]);
+        if ($other->fetchColumn()) {
+            throw new GoogleLoginRefused('Your account is already connected to a different Google account.');
+        }
+        $db->prepare("INSERT INTO auth_providers (user_id, provider, provider_user_id) VALUES (:id, 'google', :sub)")
+           ->execute([':id' => $connectUserId, ':sub' => $sub]);
+        return ['id' => $connectUserId, 'new' => false];
+    }
 
     $db->beginTransaction();
     try {
-        // 2. Same email as an existing account
-        $stmt = $db->prepare("SELECT id FROM users WHERE lower(email) = lower(:email) LIMIT 1");
+        // 3. Same email as an existing account: never linked automatically (see the top of this file)
+        $stmt = $db->prepare("SELECT 1 FROM users WHERE lower(email) = lower(:email) LIMIT 1");
         $stmt->execute([':email' => $email]);
-        $existing = $stmt->fetchColumn();
-
-        if ($existing) {
-            if (!$verified) {
-                throw new GoogleLoginRefused('There is already an account with this email. Log in with your password instead.');
-            }
-            // An account can only have one Google login: a different Google account with the same email can't take it over
-            $other = $db->prepare("SELECT 1 FROM auth_providers WHERE user_id = :id AND provider = 'google'");
-            $other->execute([':id' => $existing]);
-            if ($other->fetchColumn()) {
-                throw new GoogleLoginRefused('This account is already linked to a different Google account.');
-            }
-            $db->prepare("INSERT INTO auth_providers (user_id, provider, provider_user_id) VALUES (:id, 'google', :sub)")
-               ->execute([':id' => $existing, ':sub' => $sub]);
-            $db->commit();
-            return ['id' => $existing, 'new' => false];
+        if ($stmt->fetchColumn()) {
+            throw new GoogleLoginRefused('There is already a FoodDecider account with this email. Log in with your password, '
+                . 'then choose “Connect Google” under Account and privacy to use Google from then on.');
         }
 
-        // 3. New account
+        // 4. New account
         $username = usernameFromGoogle($db, $claims);
         $stmt = $db->prepare("INSERT INTO users (email, username) VALUES (:email, :username) RETURNING id");
         $stmt->execute([':email' => $email, ':username' => $username]);
